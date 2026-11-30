@@ -37,6 +37,12 @@ class PromoteFeedbackRequest(BaseModel):
     note: str = ""
 
 
+class SwitchModelRequest(BaseModel):
+    """Payload to switch the active LLM model at runtime."""
+
+    model: str = Field(min_length=1)
+
+
 def build_governance_router(holder: RuntimeHolder) -> APIRouter:
     """Create APIRouter for semantic editing, feedback calibration, and trusted assets."""
     router = APIRouter(prefix="/api/v1", tags=["governance"])
@@ -120,5 +126,26 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             asset.model_dump(mode="json")
             for asset in holder.orchestrator.knowledge.trusted_assets
         ]
+
+    @router.get("/models")
+    def list_models() -> dict[str, Any]:
+        return {
+            "mode": holder.llm_mode,
+            "active_model": holder.active_model,
+            "models": holder.available_models,
+        }
+
+    @router.post("/models/active")
+    def set_active_model(payload: SwitchModelRequest) -> dict[str, Any]:
+        try:
+            holder.switch_active_model(payload.model)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "mode": holder.llm_mode,
+            "active_model": holder.active_model,
+            "models": holder.available_models,
+        }
 
     return router

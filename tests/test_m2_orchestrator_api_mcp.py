@@ -196,7 +196,12 @@ def test_fastapi_endpoints_and_ag_ui_sse_stream() -> None:
     app = create_app(orchestrator=orch, domain=domain, adapter=adapter)
     client = TestClient(app)
 
-    assert client.get("/health").json() == {"status": "ok", "domain": "sales"}
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "domain": "sales",
+        "llm_mode": "demo",
+        "active_model": "RuleBasedDemoLlm",
+    }
     metrics_resp = client.get("/api/v1/domain/metrics")
     assert metrics_resp.status_code == 200
     assert metrics_resp.json()["datasets"][0]["name"] == "sales_order"

@@ -127,3 +127,26 @@ export async function dismissFeedback(id: number): Promise<void> {
   const res = await fetch(`/api/v1/feedback/${id}/dismiss`, { method: "POST" });
   if (!res.ok) throw new Error("Dismiss failed");
 }
+
+export interface ModelsState {
+  mode: "llm" | "demo";
+  active_model: string;
+  models: string[];
+}
+
+export async function fetchModels(): Promise<ModelsState> {
+  const res = await fetch("/api/v1/models");
+  if (!res.ok) return { mode: "demo", active_model: "RuleBasedDemoLlm", models: [] };
+  return res.json();
+}
+
+export async function switchActiveModel(model: string): Promise<ModelsState> {
+  const res = await fetch("/api/v1/models/active", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Failed to switch model");
+  return data;
+}

@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from eval.runner import run_benchmark
 from noema.adapters.storage import SqliteGovernanceStore
-from noema.core import QueryContract
-from noema.server import build_runtime_app
+from noema.agent.llm import _should_trust_env
+from noema.agent.prompts import build_planner_prompts
+from noema.core import (
+    InMemoryKnowledgeStore,
+    QueryContract,
+    SessionQueryState,
+    load_semantic_domain,
+)
+from noema.server import build_runtime_app, load_dotenv
 
 
 def test_l2_50_case_benchmark_passes_completely() -> None:
@@ -43,11 +51,20 @@ def test_sqlite_governance_store_roundtrip(tmp_path: Path) -> None:
         store.close()
 
 
-def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(tmp_path: Path) -> None:
-    app = build_runtime_app(data_dir=tmp_path)
+def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
+        monkeypatch.delenv(var, raising=False)
+    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
     client = TestClient(app)
 
-    assert client.get("/health").json() == {"status": "ok", "domain": "sales"}
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "domain": "sales",
+        "llm_mode": "demo",
+        "active_model": "RuleBasedDemoLlm",
+    }
 
     assets = client.get("/api/v1/trusted-assets").json()
     assert len(assets) >= 2
@@ -96,3 +113,59 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(tmp_path: Path)
     assert promoted.status_code == 200
     assert promoted.json()["ok"] is True
     assert promoted.json()["golden_example_count"] >= 3
+
+
+def test_dotenv_loading_and_runtime_model_switching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
+        monkeypatch.delenv(var, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\n"
+        "NOEMA_LLM_BASE_URL=http://127.0.0.1:9999/v1/chat/completions\n"
+        "NOEMA_LLM_API_KEY='test-key'\n"
+        "NOEMA_LLM_MODEL=Model-A\n"
+        "NOEMA_LLM_MODELS=Model-A,Model-B\n",
+        encoding="utf-8",
+    )
+    load_dotenv(env_file)
+
+    app = build_runtime_app(data_dir=tmp_path / "data", env_path=env_file)
+    client = TestClient(app)
+
+    models_info = client.get("/api/v1/models").json()
+    assert models_info == {
+        "mode": "llm",
+        "active_model": "Model-A",
+        "models": ["Model-A", "Model-B"],
+    }
+    switched = client.post("/api/v1/models/active", json={"model": "Model-B"})
+    assert switched.status_code == 200
+    assert switched.json()["active_model"] == "Model-B"
+
+    invalid = client.post("/api/v1/models/active", json={"model": "Unknown"})
+    assert invalid.status_code == 400
+
+
+def test_planner_prompts_include_schema_and_error_feedback() -> None:
+    domain = load_semantic_domain(
+        Path(__file__).resolve().parent.parent / "examples" / "demo" / "sales_domain.yaml"
+    )
+    sys_p, usr_p = build_planner_prompts(
+        "对比线上和线下渠道的客单价",
+        domain,
+        SessionQueryState(session_id="p1"),
+        InMemoryKnowledgeStore(),
+        "Invalid field",
+    )
+    assert '"action": "query"' in sys_p
+    assert "Invalid field" in usr_p
+    assert "sales_order" in usr_p
+
+
+def test_should_trust_env_bypasses_proxy_for_private_hosts() -> None:
+    assert _should_trust_env("http://127.0.0.1:8080/v1/chat/completions") is False
+    assert _should_trust_env("http://10.0.0.5:18888/v1/chat/completions") is False
+    assert _should_trust_env("http://localhost:11434/v1") is False
+    assert _should_trust_env("https://api.deepseek.com/v1/chat/completions") is True

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -69,6 +70,9 @@ def create_app(
     auth_provider: AuthProvider | None = None,
     store: SqliteGovernanceStore | None = None,
     web_dist_dir: Path | None = None,
+    llm_mode: Literal["llm", "demo"] = "demo",
+    available_models: list[str] | None = None,
+    active_model: str = "RuleBasedDemoLlm",
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.2.0")
@@ -79,12 +83,20 @@ def create_app(
         domain=domain,
         adapter=adapter,
         store=gov_store,
+        llm_mode=llm_mode,
+        available_models=list(available_models or []),
+        active_model=active_model,
     )
     app.state.holder = holder
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "domain": holder.domain.domain}
+        return {
+            "status": "ok",
+            "domain": holder.domain.domain,
+            "llm_mode": holder.llm_mode,
+            "active_model": holder.active_model,
+        }
 
     @app.get("/api/v1/domain/metrics")
     def list_domain_metrics() -> dict[str, object]:

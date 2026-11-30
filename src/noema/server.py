@@ -6,7 +6,7 @@ import os
 import sqlite3
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import uvicorn
 import yaml
@@ -145,13 +145,37 @@ def _build_default_knowledge() -> InMemoryKnowledgeStore:
     return InMemoryKnowledgeStore(trusted_assets=assets, golden_examples=examples)
 
 
-def _select_llm() -> LlmClient:
+def load_dotenv(env_path: Path) -> None:
+    """Load key=value pairs from a local .env file without overriding process env."""
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key and not os.environ.get(key):
+            os.environ[key] = value
+
+
+def _select_llm() -> tuple[LlmClient, Literal["llm", "demo"], list[str], str]:
     api_key = os.environ.get("NOEMA_LLM_API_KEY", "").strip()
     base_url = os.environ.get("NOEMA_LLM_BASE_URL", "").strip()
-    model = os.environ.get("NOEMA_LLM_MODEL", "").strip()
-    if api_key and base_url and model:
-        return OpenAICompatibleClient(base_url=base_url, api_key=api_key, model=model)
-    return RuleBasedDemoLlm()
+    raw_models = [
+        m.strip() for m in os.environ.get("NOEMA_LLM_MODELS", "").split(",") if m.strip()
+    ]
+    default_model = os.environ.get("NOEMA_LLM_MODEL", "").strip() or (
+        raw_models[0] if raw_models else ""
+    )
+    if api_key and base_url and default_model:
+        models = list(dict.fromkeys([default_model, *raw_models]))
+        client = OpenAICompatibleClient(base_url=base_url, api_key=api_key, model=default_model)
+        return client, "llm", models, default_model
+    return RuleBasedDemoLlm(), "demo", [], "RuleBasedDemoLlm"
 
 
 def _select_adapter(data_dir: Path) -> ReadOnlyExecutor:
@@ -162,8 +186,13 @@ def _select_adapter(data_dir: Path) -> ReadOnlyExecutor:
     return SqliteDemoAdapter(data_dir / "demo_sales.db")
 
 
-def build_runtime_app(*, data_dir: Path | None = None) -> FastAPI:
+def build_runtime_app(
+    *,
+    data_dir: Path | None = None,
+    env_path: Path | None = None,
+) -> FastAPI:
     """Build the runnable Noema FastAPI application with governance storage."""
+    load_dotenv(env_path if env_path is not None else (_ROOT / ".env"))
     active_dir = data_dir or (_ROOT / "data")
     domain_path = Path(os.environ.get("NOEMA_DOMAIN_YAML", str(_DEMO_YAML)))
     domain = load_semantic_domain(domain_path)
@@ -180,12 +209,22 @@ def build_runtime_app(*, data_dir: Path | None = None) -> FastAPI:
             golden_examples=(*knowledge.golden_examples, *promoted),
         )
 
-    orchestrator = NoemaOrchestrator(llm=_select_llm(), knowledge=knowledge)
+    llm_client, llm_mode, available_models, active_model = _select_llm()
+    orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     adapter = _select_adapter(active_dir)
-    return create_app(orchestrator=orchestrator, domain=domain, adapter=adapter, store=store)
+    return create_app(
+        orchestrator=orchestrator,
+        domain=domain,
+        adapter=adapter,
+        store=store,
+        llm_mode=llm_mode,
+        available_models=available_models,
+        active_model=active_model,
+    )
 
 
 def main() -> None:
+    load_dotenv(_ROOT / ".env")
     host = os.environ.get("NOEMA_HOST", "127.0.0.1")
     port = int(os.environ.get("NOEMA_PORT", "8088"))
     uvicorn.run(build_runtime_app(), host=host, port=port)

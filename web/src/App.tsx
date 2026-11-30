@@ -3,8 +3,11 @@ import { Command, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   executeContractDirect,
   fetchDomainMetrics,
+  fetchModels,
   fetchTrustedAssets,
   streamNaturalQuery,
+  switchActiveModel,
+  type ModelsState,
 } from "./api";
 import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -33,6 +36,11 @@ export function App() {
   const [sessionId] = useState(() => `web-${Math.random().toString(36).slice(2, 8)}`);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [assets, setAssets] = useState<TrustedAssetItem[]>([]);
+  const [modelsState, setModelsState] = useState<ModelsState>({
+    mode: "demo",
+    active_model: "RuleBasedDemoLlm",
+    models: [],
+  });
   const [turns, setTurns] = useState<TurnItem[]>([]);
   const [input, setInput] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -41,6 +49,7 @@ export function App() {
   const loadMeta = () => {
     fetchDomainMetrics().then(setDomain).catch(() => {});
     fetchTrustedAssets().then(setAssets).catch(() => {});
+    fetchModels().then(setModelsState).catch(() => {});
   };
 
   useEffect(() => {
@@ -217,6 +226,29 @@ export function App() {
         </nav>
 
         <div className="topbar-actions">
+          {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
+            <label className="pill" style={{ padding: "4px 8px" }}>
+              <span style={{ color: "var(--governed)", fontWeight: 600 }}>LLM</span>
+              <select
+                value={modelsState.active_model}
+                onChange={(e) => {
+                  switchActiveModel(e.target.value)
+                    .then((next) => setModelsState(next))
+                    .catch(() => {});
+                }}
+              >
+                {modelsState.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <span className="badge exploratory" style={{ cursor: "default" }}>
+              演示规划器
+            </span>
+          )}
           <button className="icon-btn" onClick={() => setPaletteOpen(true)}>
             <Command size={13} /> ⌘K
           </button>

@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from typing import Any, Protocol
+from urllib.parse import urlparse
 
 import httpx
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+
+def _should_trust_env(url: str) -> bool:
+    """Bypass system HTTP proxies for localhost and RFC1918 private LAN addresses."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local)
+    except ValueError:
+        return True
 
 
 class LlmClient(Protocol):
@@ -41,7 +55,7 @@ class OpenAICompatibleClient:
         base_url: str,
         api_key: str,
         model: str,
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float = 90.0,
         temperature: float = 0.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -49,6 +63,35 @@ class OpenAICompatibleClient:
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.temperature = temperature
+
+    def switch_model(self, model_name: str) -> None:
+        """Switch active model identifier at runtime."""
+        self.model = model_name
+
+    def _post_completion(
+        self,
+        url: str,
+        headers: dict[str, str],
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        use_json_format: bool,
+    ) -> httpx.Response:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "temperature": self.temperature,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        if use_json_format:
+            payload["response_format"] = {"type": "json_object"}
+        with httpx.Client(
+            timeout=self.timeout_seconds,
+            trust_env=_should_trust_env(url),
+        ) as client:
+            return client.post(url, headers=headers, json=payload)
 
     def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
         """Call /chat/completions and parse a JSON object payload."""
@@ -60,18 +103,15 @@ class OpenAICompatibleClient:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        payload = {
-            "model": self.model,
-            "temperature": self.temperature,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        }
-        with httpx.Client(timeout=self.timeout_seconds) as client:
-            resp = client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
+
+        resp = self._post_completion(
+            url, headers, system_prompt, user_prompt, use_json_format=True
+        )
+        if resp.status_code == 400:
+            resp = self._post_completion(
+                url, headers, system_prompt, user_prompt, use_json_format=False
+            )
+        resp.raise_for_status()
+        data = resp.json()
         content = data["choices"][0]["message"]["content"]
         return _extract_json_object(str(content))

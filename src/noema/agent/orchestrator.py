@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from typing import Literal
 
+import httpx
 from pydantic import ValidationError
 
 from noema.agent.llm import LlmClient
+from noema.agent.prompts import build_planner_prompts
 from noema.agent.schemas import AgUiEvent, TurnProposal, TurnResult
 from noema.core.errors import ContractValidationError, PermissionDeniedError, UnsafeSqlError
 from noema.core.executor import (
@@ -23,33 +24,6 @@ from noema.core.state import (
     apply_contract_patch,
 )
 from noema.core.trusted_assets import InMemoryKnowledgeStore
-
-
-def _build_prompts(
-    question: str,
-    domain: SemanticDomain,
-    state: SessionQueryState,
-    knowledge: InMemoryKnowledgeStore,
-    error_feedback: str | None,
-) -> tuple[str, str]:
-    system_prompt = (
-        "You are Noema, a contract-first Data Agent planner. Return strictly one JSON object "
-        "matching TurnProposal(action: query|patch|exploratory|clarify, contract, patch, sql, "
-        "clarification, explanation). Prefer governed query or follow-up patch over exploratory SQL. "
-        "If the question is ambiguous, return action='clarify' with structured options."
-    )
-    examples = [
-        {"question": ex.question, "contract": ex.contract.model_dump(mode="json")}
-        for ex in knowledge.retrieve_examples(question, top_k=3)
-    ]
-    user_payload = {
-        "question": question,
-        "domain": domain.model_dump(mode="json"),
-        "session_state": state.model_dump(mode="json"),
-        "golden_examples": examples,
-        "previous_error": error_feedback,
-    }
-    return system_prompt, json.dumps(user_payload, ensure_ascii=False)
 
 
 class NoemaOrchestrator:
@@ -169,18 +143,21 @@ class NoemaOrchestrator:
         error_feedback: str | None = None
         for attempt in range(1, self.max_retries + 2):
             events.append(AgUiEvent(type="STEP_STARTED", payload={"step": "plan", "attempt": attempt}))
-            sys_p, usr_p = _build_prompts(question, domain, prev, self.knowledge, error_feedback)
+            sys_p, usr_p = build_planner_prompts(question, domain, prev, self.knowledge, error_feedback)
             try:
                 raw = self.llm.complete_json(sys_p, usr_p)
                 proposal = TurnProposal.model_validate(raw)
                 execution, clarification, new_contract = self._run_proposal(
                     proposal, prev, domain, user_context, adapter
                 )
-            except PermissionDeniedError as exc:
+            except (PermissionDeniedError, httpx.HTTPError, RuntimeError) as exc:
                 events.append(AgUiEvent(type="RUN_ERROR", payload={"error": str(exc)}))
+                status_val: Literal["denied", "failed"] = (
+                    "denied" if isinstance(exc, PermissionDeniedError) else "failed"
+                )
                 return TurnResult(
                     session_id=session_id,
-                    status="denied",
+                    status=status_val,
                     source="error",
                     state=prev,
                     events=tuple(events),

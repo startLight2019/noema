@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal
 
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.orchestrator import NoemaOrchestrator
@@ -13,12 +14,15 @@ from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore
 
 @dataclass
 class RuntimeHolder:
-    """Holds live domain semantics, knowledge store, and governance persistence."""
+    """Holds live domain semantics, model selection, knowledge store, and persistence."""
 
     orchestrator: NoemaOrchestrator
     domain: SemanticDomain
     adapter: ReadOnlyExecutor
     store: SqliteGovernanceStore
+    llm_mode: Literal["llm", "demo"] = "demo"
+    available_models: list[str] = field(default_factory=list)
+    active_model: str = "RuleBasedDemoLlm"
 
     def append_golden_example(self, example: GoldenExample) -> None:
         """Persist a promoted golden example and refresh the in-memory knowledge store."""
@@ -29,3 +33,16 @@ class RuntimeHolder:
             golden_examples=(*current.golden_examples, example),
         )
         self.orchestrator.knowledge = updated
+
+    def switch_active_model(self, model_name: str) -> None:
+        """Switch active LLM model when running in llm mode."""
+        if self.llm_mode != "llm":
+            raise ValueError("Model switching is unavailable in zero-config demo mode.")
+        if model_name not in self.available_models:
+            raise ValueError(f"Unsupported model {model_name!r}; allowed: {self.available_models}")
+        switch_fn = getattr(self.orchestrator.llm, "switch_model", None)
+        if callable(switch_fn):
+            switch_fn(model_name)
+        else:
+            self.orchestrator.llm.model = model_name  # type: ignore[attr-defined]
+        self.active_model = model_name
