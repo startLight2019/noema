@@ -1,11 +1,26 @@
-"""Deterministic kernel for Noema: semantic models, contracts, compiler, and masking."""
+"""Deterministic kernel for Noema: semantic models, compiler, executor, and analytics."""
 
+from noema.core.analytics import (
+    AttributionResult,
+    AttributionRow,
+    PeriodComparison,
+    RankedShareRow,
+    compute_additive_attribution,
+    compute_period_comparison,
+    compute_shares_and_ranking,
+    export_rows_to_xlsx,
+)
 from noema.core.compiler import assert_read_only_select, compile_exploratory, compile_governed
 from noema.core.errors import (
     ContractValidationError,
     NoemaError,
     PermissionDeniedError,
     UnsafeSqlError,
+)
+from noema.core.executor import (
+    QueryExecutionResult,
+    execute_exploratory_query,
+    execute_governed_query,
 )
 from noema.core.masking import apply_column_masks, compute_snapshot_hash
 from noema.core.models import (
@@ -24,24 +39,38 @@ from noema.core.models import (
     TimeRange,
     UserContext,
 )
+from noema.core.profiler import (
+    ColumnSchema,
+    ForeignKeySchema,
+    TableSchema,
+    profile_to_semantic_domain,
+)
 from noema.core.semantic import dump_semantic_domain, load_semantic_domain
 
 __all__ = [
+    "AttributionResult",
+    "AttributionRow",
     "ColumnMask",
+    "ColumnSchema",
     "CompiledQuery",
     "ContractValidationError",
     "Dialect",
     "DimensionDef",
     "FilterClause",
+    "ForeignKeySchema",
     "MetricDef",
     "NoemaError",
     "OrderClause",
+    "PeriodComparison",
     "PermissionDeniedError",
     "QueryContract",
+    "QueryExecutionResult",
+    "RankedShareRow",
     "RelationDef",
     "RowPolicy",
     "SemanticDataset",
     "SemanticDomain",
+    "TableSchema",
     "TimeRange",
     "UnsafeSqlError",
     "UserContext",
@@ -49,7 +78,14 @@ __all__ = [
     "assert_read_only_select",
     "compile_exploratory",
     "compile_governed",
+    "compute_additive_attribution",
+    "compute_period_comparison",
+    "compute_shares_and_ranking",
     "compute_snapshot_hash",
     "dump_semantic_domain",
+    "execute_exploratory_query",
+    "execute_governed_query",
+    "export_rows_to_xlsx",
     "load_semantic_domain",
+    "profile_to_semantic_domain",
 ]
