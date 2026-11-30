@@ -15,9 +15,11 @@ from pydantic import BaseModel, Field
 from noema.adapters.interfaces import AuthProvider
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
 from noema.api.runtime import RuntimeHolder
 from noema.core.compiler import compile_governed
+from noema.core.doc_search import MarkdownDocIndex
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.executor import ReadOnlyExecutor, execute_governed_query
 from noema.core.models import QueryContract, SemanticDomain, UserContext
@@ -69,13 +71,14 @@ def create_app(
     adapter: ReadOnlyExecutor,
     auth_provider: AuthProvider | None = None,
     store: SqliteGovernanceStore | None = None,
+    doc_index: MarkdownDocIndex | None = None,
     web_dist_dir: Path | None = None,
     llm_mode: Literal["llm", "demo"] = "demo",
     available_models: list[str] | None = None,
     active_model: str = "RuleBasedDemoLlm",
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
-    app = FastAPI(title="Noema Data Agent API", version="0.2.0")
+    app = FastAPI(title="Noema Data Agent API", version="0.3.0")
     resolver = auth_provider or _DefaultDevAuthProvider()
     gov_store = store or SqliteGovernanceStore(":memory:")
     holder = RuntimeHolder(
@@ -83,6 +86,7 @@ def create_app(
         domain=domain,
         adapter=adapter,
         store=gov_store,
+        doc_index=doc_index or MarkdownDocIndex(),
         llm_mode=llm_mode,
         available_models=list(available_models or []),
         active_model=active_model,
@@ -116,12 +120,23 @@ def create_app(
         def event_generator() -> Iterator[str]:
             for event in turn.events:
                 if event.type == "RUN_FINISHED" and turn.execution is not None:
+                    doc_hits = holder.doc_index.search(payload.question, top_k=2)
+                    citations = [
+                        {
+                            "source": h.chunk.source,
+                            "heading": h.chunk.heading,
+                            "content": h.chunk.content,
+                            "score": h.score,
+                        }
+                        for h in doc_hits
+                    ]
                     snapshot_payload: dict[str, object] = {
                         "name": "result_snapshot",
                         "session_id": turn.session_id,
                         "question": payload.question,
                         "source": turn.source,
                         "summary": turn.summary,
+                        "doc_citations": citations,
                         "contract": (
                             turn.state.last_contract.model_dump(mode="json")
                             if turn.state.last_contract
@@ -148,5 +163,6 @@ def create_app(
         return result.model_dump(mode="json")
 
     app.include_router(build_governance_router(holder))
+    app.include_router(build_analysis_router(holder, resolver))
     _mount_web_dist(app, web_dist_dir)
     return app

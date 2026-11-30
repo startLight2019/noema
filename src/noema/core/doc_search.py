@@ -1,0 +1,79 @@
+"""Lightweight Markdown glossary and business policy retrieval without external vector DB."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field
+
+from noema.core.models import FrozenModel
+from noema.core.trusted_assets import _cosine, _tokenize
+
+
+class DocChunk(FrozenModel):
+    """Single Markdown section indexed for glossary/policy citations."""
+
+    source: str
+    heading: str
+    content: str
+
+
+class DocSearchResult(FrozenModel):
+    """Ranked search hit returned with similarity score."""
+
+    chunk: DocChunk
+    score: float = Field(ge=0.0)
+
+
+def _split_markdown(text: str, source: str) -> list[DocChunk]:
+    chunks: list[DocChunk] = []
+    heading = "Overview"
+    buf: list[str] = []
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            body = "\n".join(buf).strip()
+            if body:
+                chunks.append(DocChunk(source=source, heading=heading, content=body))
+            heading = stripped.lstrip("#").strip() or heading
+            buf = []
+        else:
+            buf.append(line)
+
+    tail = "\n".join(buf).strip()
+    if tail:
+        chunks.append(DocChunk(source=source, heading=heading, content=tail))
+    return chunks
+
+
+class MarkdownDocIndex:
+    """In-memory semantic/keyword index over business glossary and policy Markdown files."""
+
+    def __init__(self, chunks: list[DocChunk] | tuple[DocChunk, ...] = ()) -> None:
+        self.chunks = tuple(chunks)
+
+    @classmethod
+    def from_files(cls, paths: list[Path] | tuple[Path, ...]) -> MarkdownDocIndex:
+        chunks: list[DocChunk] = []
+        for path in paths:
+            if path.exists() and path.is_file():
+                chunks.extend(_split_markdown(path.read_text(encoding="utf-8"), path.name))
+        return cls(chunks=chunks)
+
+    def search(self, query: str, *, top_k: int = 2) -> list[DocSearchResult]:
+        """Return top_k matching Markdown sections sorted by relevance."""
+        if not self.chunks or not query.strip() or top_k <= 0:
+            return []
+        q_vec = _tokenize(query)
+        scored: list[tuple[float, int, DocChunk]] = []
+        for idx, chunk in enumerate(self.chunks):
+            doc_vec = _tokenize(f"{chunk.heading} {chunk.content}")
+            score = _cosine(q_vec, doc_vec)
+            if score > 0.0:
+                scored.append((score, idx, chunk))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [
+            DocSearchResult(chunk=chunk, score=round(score, 4))
+            for score, _, chunk in scored[:top_k]
+        ]

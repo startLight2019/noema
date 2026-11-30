@@ -20,6 +20,7 @@ from noema.core import (
     Dialect,
     GoldenExample,
     InMemoryKnowledgeStore,
+    MarkdownDocIndex,
     QueryContract,
     ReadOnlyExecutor,
     SemanticDomain,
@@ -29,6 +30,7 @@ from noema.core import (
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DEMO_YAML = _ROOT / "examples" / "demo" / "sales_domain.yaml"
+_DEMO_GLOSSARY = _ROOT / "examples" / "demo" / "business_glossary.md"
 
 _SEED_ROWS = [
     ("ORD-1001", "2026-01-10", "华东", "线上", 1200.00, "13811112222", 700.00),
@@ -212,11 +214,13 @@ def build_runtime_app(
     llm_client, llm_mode, available_models, active_model = _select_llm()
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     adapter = _select_adapter(active_dir)
+    doc_index = MarkdownDocIndex.from_files([_DEMO_GLOSSARY])
     return create_app(
         orchestrator=orchestrator,
         domain=domain,
         adapter=adapter,
         store=store,
+        doc_index=doc_index,
         llm_mode=llm_mode,
         available_models=available_models,
         active_model=active_model,

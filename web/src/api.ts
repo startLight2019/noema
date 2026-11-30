@@ -1,8 +1,10 @@
 import type {
+  DocCitation,
   FeedbackItem,
   QueryContract,
   SemanticDomainMeta,
   TrustedAssetItem,
+  WhyReport,
 } from "./types";
 
 export async function fetchDomainMetrics(): Promise<SemanticDomainMeta> {
@@ -149,4 +151,25 @@ export async function switchActiveModel(model: string): Promise<ModelsState> {
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || "Failed to switch model");
   return data;
+}
+
+export async function runWhyInvestigation(payload: {
+  dataset: string;
+  metric: string;
+  base_period: { start: string; end: string };
+  current_period: { start: string; end: string };
+}): Promise<WhyReport> {
+  const res = await fetch("/api/v1/analysis/why", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Why investigation failed");
+  return data;
+}
+
+export async function searchDocs(query: string): Promise<DocCitation[]> {
+  const res = await fetch(`/api/v1/docs/search?q=${encodeURIComponent(query)}`);
+  return res.ok ? res.json() : [];
 }

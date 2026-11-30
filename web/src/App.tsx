@@ -14,9 +14,11 @@ import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
 import { QueryPills } from "./components/QueryPills";
+import { WhyPanel } from "./components/WhyPanel";
 import type {
   ClarificationPayload,
   CompiledMeta,
+  DocCitation,
   QueryContract,
   SemanticDomainMeta,
   TrustedAssetItem,
@@ -32,7 +34,7 @@ const STARTERS = [
 
 export function App() {
   const [dark, setDark] = useState(false);
-  const [tab, setTab] = useState<"ask" | "semantic" | "calibration">("ask");
+  const [tab, setTab] = useState<"ask" | "why" | "semantic" | "calibration">("ask");
   const [sessionId] = useState(() => `web-${Math.random().toString(36).slice(2, 8)}`);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [assets, setAssets] = useState<TrustedAssetItem[]>([]);
@@ -112,6 +114,7 @@ export function App() {
         columns: [],
         rows: [],
         snapshot_hash: "",
+        doc_citations: [],
         clarification: null,
       },
     ]);
@@ -143,6 +146,7 @@ export function App() {
                 columns: (payload.columns as string[]) || [],
                 rows: (payload.rows as Record<string, unknown>[]) || [],
                 snapshot_hash: String(payload.snapshot_hash || ""),
+                doc_citations: (payload.doc_citations as DocCitation[]) || [],
               };
             }
             if (eventType === "RUN_ERROR") {
@@ -211,6 +215,9 @@ export function App() {
           <button className={`nav-tab ${tab === "ask" ? "active" : ""}`} onClick={() => setTab("ask")}>
             问数台
           </button>
+          <button className={`nav-tab ${tab === "why" ? "active" : ""}`} onClick={() => setTab("why")}>
+            根因调查
+          </button>
           <button
             className={`nav-tab ${tab === "semantic" ? "active" : ""}`}
             onClick={() => setTab("semantic")}
@@ -259,6 +266,7 @@ export function App() {
       </header>
 
       <main className="main-container">
+        {tab === "why" && <WhyPanel dataset={primaryDataset} />}
         {tab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
         {tab === "calibration" && <CalibrationQueueView />}
 
@@ -344,7 +352,23 @@ export function App() {
               )}
 
               {!turn.loading && turn.columns.length > 0 && (
-                <ChartView columns={turn.columns} rows={turn.rows} dark={dark} />
+                <ChartView
+                  columns={turn.columns}
+                  rows={turn.rows}
+                  dark={dark}
+                  onDrill={(mode, val) => {
+                    if (mode === "filter") {
+                      runQuestion(`只看${val}`);
+                    } else {
+                      const curDim = turn.contract?.dimensions[0];
+                      const nextDim =
+                        primaryDataset?.dimensions.find(
+                          (d) => d.name !== curDim && d.type === "string",
+                        )?.aliases[0] || "渠道";
+                      runQuestion(`只看${val}，改按${nextDim}拆解`);
+                    }
+                  }}
+                />
               )}
             </article>
           ))}

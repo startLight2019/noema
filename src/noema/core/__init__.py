@@ -11,6 +11,7 @@ from noema.core.analytics import (
     export_rows_to_xlsx,
 )
 from noema.core.compiler import assert_read_only_select, compile_exploratory, compile_governed
+from noema.core.doc_search import DocChunk, DocSearchResult, MarkdownDocIndex
 from noema.core.errors import (
     ContractValidationError,
     NoemaError,
@@ -61,6 +62,12 @@ from noema.core.verifier import (
     VerificationReport,
     verify_analysis_claims,
 )
+from noema.core.why_engine import (
+    DimensionBreakdown,
+    WhyInvestigationReport,
+    WhyInvestigationRequest,
+    investigate_why,
+)
 
 __all__ = [
     "AnalysisClaim",
@@ -75,11 +82,15 @@ __all__ = [
     "ContractPatch",
     "ContractValidationError",
     "Dialect",
+    "DimensionBreakdown",
     "DimensionDef",
+    "DocChunk",
+    "DocSearchResult",
     "FilterClause",
     "ForeignKeySchema",
     "GoldenExample",
     "InMemoryKnowledgeStore",
+    "MarkdownDocIndex",
     "MetricDef",
     "NoemaError",
     "OrderClause",
@@ -100,6 +111,8 @@ __all__ = [
     "UnsafeSqlError",
     "UserContext",
     "VerificationReport",
+    "WhyInvestigationReport",
+    "WhyInvestigationRequest",
     "apply_column_masks",
     "apply_contract_patch",
     "assert_read_only_select",
@@ -113,6 +126,7 @@ __all__ = [
     "execute_exploratory_query",
     "execute_governed_query",
     "export_rows_to_xlsx",
+    "investigate_why",
     "load_semantic_domain",
     "profile_to_semantic_domain",
     "verify_analysis_claims",

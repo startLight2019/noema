@@ -81,6 +81,22 @@ export function EvidenceDrawer({ turn, sessionId, onClose, onFeedbackSaved }: Pr
           </div>
         </div>
 
+        {turn.doc_citations.length > 0 && (
+          <div style={{ marginTop: 16 }}>
+            <strong style={{ fontSize: 13 }}>业务口径与制度依据引用</strong>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
+              {turn.doc_citations.map((doc, idx) => (
+                <div key={idx} className="sql-block" style={{ fontSize: 12 }}>
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    {doc.source} · {doc.heading}
+                  </div>
+                  <div style={{ color: "var(--text-muted)", lineHeight: 1.5 }}>{doc.content}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div style={{ marginTop: 22, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
           <strong style={{ fontSize: 13 }}>口径有误？送入校准队列</strong>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>

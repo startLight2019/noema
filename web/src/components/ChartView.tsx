@@ -5,10 +5,12 @@ interface Props {
   columns: string[];
   rows: Record<string, unknown>[];
   dark: boolean;
+  onDrill?: (mode: "filter" | "breakdown", labelValue: string) => void;
 }
 
-export function ChartView({ columns, rows, dark }: Props) {
+export function ChartView({ columns, rows, dark, onDrill }: Props) {
   const [mode, setMode] = useState<"bar" | "line" | "table">("bar");
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
 
   const labelCol = columns[0];
@@ -58,6 +60,12 @@ export function ChartView({ columns, rows, dark }: Props) {
       })),
     });
 
+    instance.on("click", (params: { name?: string }) => {
+      if (params?.name) {
+        setSelectedLabel(String(params.name));
+      }
+    });
+
     const onResize = () => instance.resize();
     window.addEventListener("resize", onResize);
     return () => {
@@ -68,20 +76,53 @@ export function ChartView({ columns, rows, dark }: Props) {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginBottom: 8 }}>
-        {(["bar", "line", "table"] as const).map((m) => (
-          <button
-            key={m}
-            className="icon-btn"
-            style={{
-              borderColor: mode === m ? "var(--accent)" : undefined,
-              color: mode === m ? "var(--accent)" : undefined,
-            }}
-            onClick={() => setMode(m)}
-          >
-            {m === "bar" ? "柱状图" : m === "line" ? "折线图" : "数据表"}
-          </button>
-        ))}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          {selectedLabel && onDrill ? (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span>已选中 <strong style={{ color: "var(--text)" }}>{selectedLabel}</strong>：</span>
+              <button
+                className="icon-btn"
+                onClick={() => {
+                  onDrill("filter", selectedLabel);
+                  setSelectedLabel(null);
+                }}
+              >
+                只看 {selectedLabel}
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => {
+                  onDrill("breakdown", selectedLabel);
+                  setSelectedLabel(null);
+                }}
+              >
+                拆解 {selectedLabel} 子维度
+              </button>
+              <button className="pill-remove" onClick={() => setSelectedLabel(null)}>
+                ×
+              </button>
+            </div>
+          ) : (
+            onDrill && mode !== "table" ? <span>点击图表柱子/数据点可下钻追问</span> : null
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 6 }}>
+          {(["bar", "line", "table"] as const).map((m) => (
+            <button
+              key={m}
+              className="icon-btn"
+              style={{
+                borderColor: mode === m ? "var(--accent)" : undefined,
+                color: mode === m ? "var(--accent)" : undefined,
+              }}
+              onClick={() => setMode(m)}
+            >
+              {m === "bar" ? "柱状图" : m === "line" ? "折线图" : "数据表"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {mode !== "table" && numericCols.length > 0 && rows.length > 0 ? (

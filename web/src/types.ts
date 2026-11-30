@@ -73,6 +73,51 @@ export interface ClarificationPayload {
   options: ClarificationOption[];
 }
 
+export interface DocCitation {
+  source: string;
+  heading: string;
+  content: string;
+  score: number;
+}
+
+export interface WhyBreakdownRow {
+  group: string;
+  base: number;
+  current: number;
+  delta: number;
+  share_of_net_delta: number | null;
+  direction: "increase" | "decrease" | "flat";
+}
+
+export interface WhyDimensionBreakdown {
+  dimension: string;
+  attribution: {
+    total_base: number;
+    total_current: number;
+    total_delta: number;
+    rows: WhyBreakdownRow[];
+  };
+  verification: { passed: boolean; checked_count: number };
+  top_driver: string | null;
+  top_drag: string | null;
+}
+
+export interface WhyReport {
+  dataset: string;
+  metric: string;
+  overall: {
+    current: number;
+    previous: number;
+    delta: number;
+    pct_change: number | null;
+    direction: "increase" | "decrease" | "flat";
+  };
+  breakdowns: WhyDimensionBreakdown[];
+  primary_driver_dimension: string | null;
+  all_claims_verified: boolean;
+  narrative_summary: string;
+}
+
 export interface TurnItem {
   id: string;
   question: string;
@@ -85,6 +130,7 @@ export interface TurnItem {
   columns: string[];
   rows: Record<string, unknown>[];
   snapshot_hash: string;
+  doc_citations: DocCitation[];
   clarification: ClarificationPayload | null;
 }
 
