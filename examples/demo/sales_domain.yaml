@@ -1,0 +1,44 @@
+version: 1
+domain: sales
+description: "Synthetic sales analytics domain for Noema demo and benchmark."
+datasets:
+  - name: sales_order
+    datasource: demo_db
+    table: dws_sales_order
+    description: "订单明细汇总表"
+    default_time_field: order_date
+    dimensions:
+      - name: region
+        column: region_name
+        type: string
+        aliases: ["大区", "区域"]
+        sample_values: ["华东", "华北", "华南", "西南"]
+      - name: channel
+        column: sales_channel
+        type: string
+        aliases: ["渠道", "销售渠道"]
+        sample_values: ["线上", "线下", "大客户"]
+      - name: order_date
+        column: order_dt
+        type: date
+        aliases: ["下单日期", "订单日期"]
+    metrics:
+      - name: gmv
+        label: "成交额"
+        aliases: ["销售额", "GMV"]
+        expression: "SUM(pay_amount)"
+        additive: true
+        unit: "元"
+      - name: order_cnt
+        label: "订单数"
+        aliases: ["单量", "订单量"]
+        expression: "COUNT(DISTINCT order_id)"
+        additive: false
+        unit: "单"
+      - name: avg_order_value
+        label: "客单价"
+        aliases: ["平均订单金额"]
+        expression: "SUM(pay_amount) / NULLIF(COUNT(DISTINCT order_id), 0)"
+        additive: false
+        unit: "元"
+    relations: []
