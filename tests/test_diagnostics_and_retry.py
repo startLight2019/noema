@@ -164,3 +164,39 @@ def test_prompts_inject_current_date_and_sanitize_url() -> None:
     assert "root:***@" in masked
     # Keep unused UserContext import verified cleanly via normal compile smoke
     assert UserContext(user_id="u1").user_id == "u1"
+
+
+def test_fresh_supply_domain_and_presets_load_cleanly() -> None:
+    from noema.core.compiler import compile_governed
+    from noema.core.models import QueryContract
+    from noema.demo_presets import (
+        build_default_knowledge,
+        default_pulse_rule,
+        resolve_glossary_files,
+    )
+
+    root = Path(__file__).resolve().parents[1]
+    domain_path = root / "examples" / "fresh_supply" / "supply_domain.yaml"
+    domain = load_semantic_domain(domain_path)
+    assert domain.domain == "fresh_supply"
+    assert "sale_detail" in domain.dataset_map()
+
+    knowledge = build_default_knowledge(domain)
+    assert len(knowledge.trusted_assets) == 3
+    rule = default_pulse_rule(domain)
+    assert rule is not None and rule.dataset == "sale_detail"
+    glossary = resolve_glossary_files(domain_path, root / "examples" / "demo" / "business_glossary.md")
+    assert glossary and glossary[0].parent.name == "fresh_supply"
+
+    compiled = compile_governed(
+        QueryContract(
+            dataset="sale_detail",
+            metrics=("sale_amt", "gross_margin_rate"),
+            dimensions=("region",),
+        ),
+        domain,
+        UserContext(user_id="tester", roles=("ADMIN",)),
+        dialect="mysql",
+    )
+    assert "ads_sale_detail" in compiled.sql
+    assert "NULLIF(SUM(sale_amt), 0)" in compiled.sql

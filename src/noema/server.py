@@ -26,17 +26,13 @@ from noema.agent import (
 from noema.api import create_app
 from noema.core import (
     Dialect,
-    GoldenExample,
     InMemoryKnowledgeStore,
     MarkdownDocIndex,
-    PulseRule,
-    QueryContract,
     ReadOnlyExecutor,
     SemanticDomain,
-    TimeRange,
-    TrustedAsset,
     load_semantic_domain,
 )
+from noema.demo_presets import build_default_knowledge, default_pulse_rule, resolve_glossary_files
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DEMO_YAML = _ROOT / "examples" / "demo" / "sales_domain.yaml"
@@ -110,53 +106,6 @@ class SqliteDemoAdapter:
             return cols, rows
 
 
-def _build_default_knowledge() -> InMemoryKnowledgeStore:
-    assets = (
-        TrustedAsset(
-            id="asset-region-gmv",
-            title="各大区成交额与订单量总览",
-            trigger_phrases=("各大区成交额", "查看各大区成交额", "各区域销售额"),
-            contract=QueryContract(
-                dataset="sales_order",
-                metrics=("gmv", "order_cnt"),
-                dimensions=("region",),
-            ),
-            description="官方认证大区维度核心指标看板口径",
-        ),
-        TrustedAsset(
-            id="asset-monthly-trend",
-            title="月度成交额趋势",
-            trigger_phrases=("月度成交额趋势", "每月销售额趋势"),
-            contract=QueryContract(
-                dataset="sales_order",
-                metrics=("gmv", "order_cnt"),
-                dimensions=("order_date",),
-                time_grain="month",
-            ),
-            description="按自然月聚合平台总 GMV 与单量",
-        ),
-    )
-    examples = (
-        GoldenExample(
-            question="各渠道的成交额和客单价是多少",
-            contract=QueryContract(
-                dataset="sales_order",
-                metrics=("gmv", "avg_order_value"),
-                dimensions=("channel",),
-            ),
-        ),
-        GoldenExample(
-            question="华东区各渠道成交额排名",
-            contract=QueryContract(
-                dataset="sales_order",
-                metrics=("gmv",),
-                dimensions=("channel",),
-            ),
-        ),
-    )
-    return InMemoryKnowledgeStore(trusted_assets=assets, golden_examples=examples)
-
-
 def load_dotenv(env_path: Path) -> None:
     """Load key=value pairs from a local .env file without overriding process env."""
     if not env_path.exists():
@@ -226,33 +175,28 @@ def build_runtime_app(
     if override_yaml:
         domain = SemanticDomain.model_validate(yaml.safe_load(override_yaml))
 
-    knowledge = _build_default_knowledge()
+    knowledge = build_default_knowledge(domain)
     promoted = store.list_promoted_examples()
     if promoted:
-        knowledge = InMemoryKnowledgeStore(
-            trusted_assets=knowledge.trusted_assets,
-            golden_examples=(*knowledge.golden_examples, *promoted),
-        )
+        ds_names = set(domain.dataset_map().keys())
+        matching = tuple(ex for ex in promoted if ex.contract.dataset in ds_names)
+        if matching:
+            knowledge = InMemoryKnowledgeStore(
+                trusted_assets=knowledge.trusted_assets,
+                golden_examples=(*knowledge.golden_examples, *matching),
+            )
 
     llm_client, llm_mode, available_models, active_model = _select_llm()
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     adapter, datasource_label = _select_adapter(active_dir)
     trace_recorder = TraceRecorder(active_dir / "noema_traces.jsonl")
-    doc_index = MarkdownDocIndex.from_files([_DEMO_GLOSSARY])
+    doc_index = MarkdownDocIndex.from_files(resolve_glossary_files(domain_path, _DEMO_GLOSSARY))
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
-    if not board_store.list_rules():
-        board_store.save_rule(
-            PulseRule(
-                id="pulse-gmv-bimonth",
-                name="成交额双月波动监控",
-                dataset="sales_order",
-                metric="gmv",
-                base_period=TimeRange(start=date(2026, 1, 1), end=date(2026, 2, 28)),
-                current_period=TimeRange(start=date(2026, 3, 1), end=date(2026, 4, 30)),
-                threshold_pct=0.20,
-                direction="any",
-            )
-        )
+    ds_names = set(domain.dataset_map().keys())
+    if not any(r.dataset in ds_names for r in board_store.list_rules()):
+        preset_rule = default_pulse_rule(domain)
+        if preset_rule is not None:
+            board_store.save_rule(preset_rule)
     return create_app(
         orchestrator=orchestrator,
         domain=domain,

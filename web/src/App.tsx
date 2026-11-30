@@ -28,11 +28,18 @@ import type {
   TurnItem,
 } from "./types";
 
-const STARTERS = [
+const DEFAULT_STARTERS = [
   "各大区成交额",
   "按月看成交额和订单量趋势",
   "华东区各渠道成交额",
   "大客户3月和4月的客单价趋势",
+];
+
+const FRESH_SUPPLY_STARTERS = [
+  "各大区销售额与毛利总览",
+  "按月看2026年含税销售额和毛利率趋势",
+  "各商品大类的销售额和毛利率",
+  "看看上个月各业务类型的含税销售额",
 ];
 
 function errorBadgeText(err?: ErrorDetail | null): string {
@@ -238,9 +245,11 @@ export function App() {
 
     const curDimMeta = dims.find((d) => d.name === curDim);
     const curDimLabel = curDimMeta?.aliases[0] || curDim;
+    const filteredFields = new Set(turn.contract.filters.map((f) => f.field));
     const nextDimMeta =
       mode === "breakdown"
-        ? dims.find((d) => d.name !== curDim && d.type === "string") ||
+        ? dims.find((d) => d.name !== curDim && !filteredFields.has(d.name) && d.type === "string") ||
+          dims.find((d) => d.name !== curDim && !filteredFields.has(d.name)) ||
           dims.find((d) => d.name !== curDim)
         : curDimMeta;
 
@@ -324,6 +333,7 @@ export function App() {
 
   const activeDrawerTurn = turns.find((t) => t.id === drawerTurnId) || null;
   const primaryDataset = domain?.datasets[0];
+  const starters = domain?.domain === "fresh_supply" ? FRESH_SUPPLY_STARTERS : DEFAULT_STARTERS;
 
   return (
     <div className="app-shell">
@@ -409,7 +419,7 @@ export function App() {
               <code>⌘K</code> 唤起认证资产面板。
             </p>
             <div className="starter-grid">
-              {STARTERS.map((q) => (
+              {starters.map((q) => (
                 <button key={q} className="starter-chip" onClick={() => runQuestion(q)}>
                   {q}
                 </button>

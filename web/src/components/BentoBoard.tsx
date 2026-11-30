@@ -52,13 +52,18 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
     if (!dataset || !newRuleName.trim()) return;
     const additiveMetric = dataset.metrics.find((m) => m.additive)?.name || dataset.metrics[0]?.name || "gmv";
     const pct = Math.max(0.01, Number(newThreshold || "15") / 100);
+    const isFresh = dataset.name === "sale_detail";
     await createPulseRule({
       id: `pulse-${Date.now().toString(36)}`,
       name: newRuleName.trim(),
       dataset: dataset.name,
       metric: additiveMetric,
-      base_period: { start: "2026-01-01", end: "2026-02-28" },
-      current_period: { start: "2026-03-01", end: "2026-04-30" },
+      base_period: isFresh
+        ? { start: "2026-09-01", end: "2026-09-30" }
+        : { start: "2026-01-01", end: "2026-02-28" },
+      current_period: isFresh
+        ? { start: "2026-10-01", end: "2026-10-31" }
+        : { start: "2026-03-01", end: "2026-04-30" },
       threshold_pct: pct,
       direction: "any",
     });
@@ -137,11 +142,18 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                       <tbody>
                         {card.execution.rows.slice(0, 5).map((r, idx) => (
                           <tr key={idx}>
-                            {card.execution?.columns.map((c) => (
-                              <td key={c} className={typeof r[c] === "number" ? "mono" : undefined}>
-                                {String(r[c] ?? "")}
-                              </td>
-                            ))}
+                            {card.execution?.columns.map((c) => {
+                              const v = r[c];
+                              const text =
+                                typeof v === "number"
+                                  ? v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+                                  : String(v ?? "");
+                              return (
+                                <td key={c} className={typeof v === "number" ? "mono" : undefined}>
+                                  {text}
+                                </td>
+                              );
+                            })}
                           </tr>
                         ))}
                       </tbody>

@@ -60,6 +60,7 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
         "NOEMA_LLM_MODEL",
         "NOEMA_LLM_MODELS",
         "NOEMA_DATASOURCE_URL",
+        "NOEMA_DOMAIN_YAML",
     ):
         monkeypatch.delenv(var, raising=False)
     app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
@@ -132,6 +133,7 @@ def test_dotenv_loading_and_runtime_model_switching(
         "NOEMA_LLM_MODEL",
         "NOEMA_LLM_MODELS",
         "NOEMA_DATASOURCE_URL",
+        "NOEMA_DOMAIN_YAML",
     ):
         monkeypatch.delenv(var, raising=False)
     env_file = tmp_path / ".env"

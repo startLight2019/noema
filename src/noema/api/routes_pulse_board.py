@@ -46,8 +46,11 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
     ) -> list[dict[str, Any]]:
         user_context = resolver.authenticate(request.headers)
         cards = holder.board_store.list_cards()
+        ds_names = set(holder.domain.dataset_map().keys())
         output: list[dict[str, Any]] = []
         for card in cards:
+            if card.contract.dataset not in ds_names:
+                continue
             item: dict[str, Any] = card.model_dump(mode="json")
             if live:
                 try:
@@ -87,7 +90,12 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
 
     @router.get("/pulse/rules")
     def list_pulse_rules() -> list[dict[str, Any]]:
-        return [r.model_dump(mode="json") for r in holder.board_store.list_rules()]
+        ds_names = set(holder.domain.dataset_map().keys())
+        return [
+            r.model_dump(mode="json")
+            for r in holder.board_store.list_rules()
+            if r.dataset in ds_names
+        ]
 
     @router.post("/pulse/rules")
     def save_pulse_rule(rule: PulseRule) -> dict[str, Any]:
@@ -110,6 +118,9 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
         if req.rule_ids:
             wanted = set(req.rule_ids)
             rules = [r for r in rules if r.id in wanted]
+        else:
+            ds_names = set(holder.domain.dataset_map().keys())
+            rules = [r for r in rules if r.dataset in ds_names]
 
         alerts = []
         notified_count = 0

@@ -253,7 +253,9 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
                     const canSelect = colIdx === 0 && onDrill && numericCols.length > 0 && val !== null;
                     const displayVal =
                       typeof val === "number"
-                        ? val.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+                        ? val.toLocaleString("zh-CN", {
+                            maximumFractionDigits: Math.abs(val) > 0 && Math.abs(val) < 1 ? 4 : 2,
+                          })
                         : String(val ?? "");
                     return (
                       <td key={col} className={typeof val === "number" ? "mono" : undefined}>

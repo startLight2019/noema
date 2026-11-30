@@ -1,18 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheck, TrendingUp } from "lucide-react";
 import { runWhyInvestigation } from "../api";
 import type { DatasetMeta, WhyReport } from "../types";
 
 export function WhyPanel({ dataset }: { dataset: DatasetMeta | undefined }) {
   const additiveMetrics = dataset?.metrics.filter((m) => m.additive) ?? [];
+  const isFreshSupply = dataset?.name === "sale_detail";
   const [metric, setMetric] = useState(additiveMetrics[0]?.name || "gmv");
-  const [baseStart, setBaseStart] = useState("2026-01-01");
-  const [baseEnd, setBaseEnd] = useState("2026-02-28");
-  const [currStart, setCurrStart] = useState("2026-03-01");
-  const [currEnd, setCurrEnd] = useState("2026-04-30");
+  const [baseStart, setBaseStart] = useState(isFreshSupply ? "2026-09-01" : "2026-01-01");
+  const [baseEnd, setBaseEnd] = useState(isFreshSupply ? "2026-09-30" : "2026-02-28");
+  const [currStart, setCurrStart] = useState(isFreshSupply ? "2026-10-01" : "2026-03-01");
+  const [currEnd, setCurrEnd] = useState(isFreshSupply ? "2026-10-31" : "2026-04-30");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<WhyReport | null>(null);
+
+  useEffect(() => {
+    if (!dataset) return;
+    const candidates = dataset.metrics.filter((m) => m.additive);
+    if (candidates.length > 0 && !candidates.some((m) => m.name === metric)) {
+      setMetric(candidates[0].name);
+    }
+    if (dataset.name === "sale_detail") {
+      setBaseStart("2026-09-01");
+      setBaseEnd("2026-09-30");
+      setCurrStart("2026-10-01");
+      setCurrEnd("2026-10-31");
+    }
+  }, [dataset, metric]);
 
   if (!dataset) {
     return <div className="turn-card">正在加载语义数据集…</div>;

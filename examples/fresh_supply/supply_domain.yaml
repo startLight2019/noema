@@ -1,0 +1,113 @@
+version: 1
+domain: fresh_supply
+description: "B2B 生鲜供应链销售分析语义域（MySQL hourses_data.ads_sale_detail，覆盖 2024-11-01 至 2026-10-20 共 5000 条真实交易明细）。"
+datasets:
+  - name: sale_detail
+    datasource: hourses_data
+    table: ads_sale_detail
+    description: "生鲜供应链B2B销售明细表（5000条真实订单明细，时间跨度 2024-11-01 至 2026-10-20，10月数据截至 2026-10-20）"
+    default_time_field: sales_date
+    dimensions:
+      - name: region
+        column: performance_region_name
+        type: string
+        aliases: ["大区", "销售大区"]
+        sample_values: ["西南", "华南", "华北", "华东"]
+      - name: province
+        column: performance_province_name
+        type: string
+        aliases: ["省区", "省份"]
+        sample_values: ["广东", "江苏", "四川", "北京", "天津", "重庆"]
+      - name: city
+        column: performance_city_name
+        type: string
+        aliases: ["城市", "城市组"]
+        sample_values: ["成都", "广州", "苏州", "北京", "深圳", "天津", "重庆", "南京"]
+      - name: business_type
+        column: business_type_name
+        type: string
+        aliases: ["业务类型", "业态"]
+        sample_values: ["日配到家", "机构直供", "社区团购", "商超直供"]
+      - name: channel
+        column: order_channel_detail_name
+        type: string
+        aliases: ["渠道", "下单渠道"]
+        sample_values: ["日配", "团餐", "BBC", "商超"]
+      - name: division
+        column: business_division_name
+        type: string
+        aliases: ["部类", "管理部类"]
+        sample_values: ["生鲜部", "加工部"]
+      - name: category_large
+        column: classify_large_name
+        type: string
+        aliases: ["大类", "商品大类", "品类"]
+        sample_values: ["肉禽", "干货", "加工品", "水产", "蔬菜", "蛋奶"]
+      - name: industry
+        column: first_category_name
+        type: string
+        aliases: ["行业", "客户行业"]
+        sample_values: ["餐饮", "零售", "机构"]
+      - name: customer
+        column: customer_name
+        type: string
+        aliases: ["客户", "客户名称"]
+        sample_values: ["蜀香火锅食材配送", "好日子连锁超市", "悦食中央厨房供应链", "康泰医院后勤服务中心"]
+      - name: brand
+        column: brand_name
+        type: string
+        aliases: ["品牌"]
+        sample_values: ["众益", "中央厨房", "北牧", "海之", "山野"]
+      - name: sales_user
+        column: sales_user_name
+        type: string
+        aliases: ["销售员", "业务员"]
+        sample_values: ["罗鑫", "林芳", "李静", "高翔"]
+      - name: sales_date
+        column: sales_date
+        type: date
+        aliases: ["销售日期", "下单日期", "日期"]
+    metrics:
+      - name: sale_amt
+        label: "含税销售额"
+        aliases: ["销售额", "营收", "GMV"]
+        expression: "SUM(sale_amt)"
+        additive: true
+        unit: "元"
+      - name: sale_amt_no_tax
+        label: "未税销售额"
+        aliases: ["不含税销售额"]
+        expression: "SUM(sale_amt_no_tax)"
+        additive: true
+        unit: "元"
+      - name: profit
+        label: "含税毛利额"
+        aliases: ["毛利", "定价毛利额"]
+        expression: "SUM(profit)"
+        additive: true
+        unit: "元"
+      - name: gross_margin_rate
+        label: "含税毛利率"
+        aliases: ["毛利率", "定价毛利率"]
+        expression: "SUM(profit) / NULLIF(SUM(sale_amt), 0)"
+        additive: false
+        unit: "比率"
+      - name: order_cnt
+        label: "订单数"
+        aliases: ["单量", "订单量"]
+        expression: "COUNT(DISTINCT order_code)"
+        additive: false
+        unit: "单"
+      - name: avg_order_amt
+        label: "单均销售额"
+        aliases: ["客单价", "笔单价"]
+        expression: "SUM(sale_amt) / NULLIF(COUNT(DISTINCT order_code), 0)"
+        additive: false
+        unit: "元"
+      - name: sale_qty
+        label: "销售数量"
+        aliases: ["销量"]
+        expression: "SUM(sale_qty)"
+        additive: true
+        unit: "件"
+    relations: []
