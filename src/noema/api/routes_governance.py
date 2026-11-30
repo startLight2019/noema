@@ -1,0 +1,124 @@
+"""Governance API routes: semantic YAML sync, feedback calibration queue, and trusted assets."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import yaml
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, ValidationError
+
+from noema.api.runtime import RuntimeHolder
+from noema.core.models import QueryContract, SemanticDomain
+from noema.core.semantic import dump_semantic_domain
+from noema.core.trusted_assets import GoldenExample
+
+
+class SemanticYamlUpdateRequest(BaseModel):
+    """Payload to validate and hot-reload a SemanticDomain YAML document."""
+
+    yaml_text: str = Field(min_length=1)
+
+
+class FeedbackCreateRequest(BaseModel):
+    """Payload submitted when a user flags an inaccurate or noteworthy query."""
+
+    session_id: str = Field(default="default", min_length=1)
+    question: str = Field(min_length=1)
+    sql: str = ""
+    contract: QueryContract | None = None
+    note: str = ""
+
+
+class PromoteFeedbackRequest(BaseModel):
+    """Optional override contract and note when approving a feedback item."""
+
+    contract: QueryContract | None = None
+    note: str = ""
+
+
+def build_governance_router(holder: RuntimeHolder) -> APIRouter:
+    """Create APIRouter for semantic editing, feedback calibration, and trusted assets."""
+    router = APIRouter(prefix="/api/v1", tags=["governance"])
+
+    @router.get("/semantic/yaml")
+    def get_semantic_yaml() -> dict[str, str]:
+        return {
+            "domain": holder.domain.domain,
+            "yaml_text": dump_semantic_domain(holder.domain),
+        }
+
+    @router.put("/semantic/yaml")
+    def update_semantic_yaml(payload: SemanticYamlUpdateRequest) -> dict[str, Any]:
+        try:
+            parsed = yaml.safe_load(payload.yaml_text)
+        except yaml.YAMLError as exc:
+            raise HTTPException(status_code=400, detail=f"YAML syntax error: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise HTTPException(status_code=400, detail="Semantic YAML root must be a mapping.")
+        try:
+            next_domain = SemanticDomain.model_validate(parsed)
+            normalized_yaml = dump_semantic_domain(next_domain)
+        except (ValidationError, Exception) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid semantic model: {exc}") from exc
+
+        holder.domain = next_domain
+        holder.store.save_semantic_yaml(next_domain.domain, normalized_yaml)
+        return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
+
+    @router.get("/feedback")
+    def list_feedback(status: str | None = None) -> list[dict[str, Any]]:
+        return [item.model_dump(mode="json") for item in holder.store.list_feedback(status=status)]
+
+    @router.post("/feedback")
+    def submit_feedback(payload: FeedbackCreateRequest) -> dict[str, Any]:
+        item = holder.store.add_feedback(
+            session_id=payload.session_id,
+            question=payload.question,
+            sql=payload.sql,
+            contract=payload.contract,
+            note=payload.note,
+        )
+        return item.model_dump(mode="json")
+
+    @router.post("/feedback/{item_id}/promote")
+    def promote_feedback(
+        item_id: int, payload: PromoteFeedbackRequest | None = None
+    ) -> dict[str, Any]:
+        try:
+            item = holder.store.get_feedback(item_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        chosen_contract = (payload.contract if payload else None) or item.contract
+        if chosen_contract is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot promote feedback without a valid QueryContract.",
+            )
+        note = (payload.note if payload and payload.note else "") or item.note
+        example = GoldenExample(question=item.question, contract=chosen_contract, note=note)
+        holder.append_golden_example(example)
+        updated = holder.store.update_feedback_status(item_id, "approved")
+        return {
+            "ok": True,
+            "item": updated.model_dump(mode="json"),
+            "golden_example_count": len(holder.orchestrator.knowledge.golden_examples),
+        }
+
+    @router.post("/feedback/{item_id}/dismiss")
+    def dismiss_feedback(item_id: int) -> dict[str, Any]:
+        try:
+            updated = holder.store.update_feedback_status(item_id, "dismissed")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return updated.model_dump(mode="json")
+
+    @router.get("/trusted-assets")
+    def list_trusted_assets() -> list[dict[str, Any]]:
+        return [
+            asset.model_dump(mode="json")
+            for asset in holder.orchestrator.knowledge.trusted_assets
+        ]
+
+    return router

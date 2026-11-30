@@ -19,6 +19,7 @@ from noema.core.errors import (
 )
 from noema.core.executor import (
     QueryExecutionResult,
+    ReadOnlyExecutor,
     execute_exploratory_query,
     execute_governed_query,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "QueryContract",
     "QueryExecutionResult",
     "RankedShareRow",
+    "ReadOnlyExecutor",
     "RelationDef",
     "RowPolicy",
     "SemanticDataset",

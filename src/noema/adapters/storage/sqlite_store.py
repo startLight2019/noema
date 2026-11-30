@@ -1,0 +1,186 @@
+"""SQLite-backed governance storage for feedback queue, promoted examples, and semantic YAML."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+
+from noema.core.models import FrozenModel, QueryContract
+from noema.core.trusted_assets import GoldenExample
+
+
+class FeedbackItem(FrozenModel):
+    """User feedback entry queued for admin review and golden-example promotion."""
+
+    id: int
+    session_id: str
+    question: str
+    sql: str = ""
+    contract: QueryContract | None = None
+    note: str = ""
+    status: Literal["pending", "approved", "dismissed"] = "pending"
+    created_at: str
+
+
+class SqliteGovernanceStore:
+    """Zero-dependency SQLite store persisting governance workflow artifacts."""
+
+    def __init__(self, db_path: str = ":memory:") -> None:
+        self.db_path = db_path
+        if db_path != ":memory:":
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._init_schema()
+
+    def _init_schema(self) -> None:
+        self._conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS feedback_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                question TEXT NOT NULL,
+                sql TEXT NOT NULL DEFAULT '',
+                contract_json TEXT,
+                note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS promoted_examples (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                question TEXT NOT NULL,
+                contract_json TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS semantic_overrides (
+                domain TEXT PRIMARY KEY,
+                yaml_text TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def add_feedback(
+        self,
+        *,
+        session_id: str,
+        question: str,
+        sql: str = "",
+        contract: QueryContract | None = None,
+        note: str = "",
+    ) -> FeedbackItem:
+        now = datetime.now(UTC).isoformat()
+        contract_json = contract.model_dump_json() if contract is not None else None
+        cur = self._conn.execute(
+            """
+            INSERT INTO feedback_queue
+                (session_id, question, sql, contract_json, note, status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?)
+            """,
+            (session_id, question, sql, contract_json, note, now),
+        )
+        self._conn.commit()
+        return self.get_feedback(int(cur.lastrowid))  # type: ignore[arg-type]
+
+    def get_feedback(self, item_id: int) -> FeedbackItem:
+        row = self._conn.execute(
+            "SELECT * FROM feedback_queue WHERE id = ?", (item_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"Feedback item {item_id} not found.")
+        return self._row_to_feedback(row)
+
+    def list_feedback(self, status: str | None = None) -> list[FeedbackItem]:
+        if status:
+            rows = self._conn.execute(
+                "SELECT * FROM feedback_queue WHERE status = ? ORDER BY id DESC",
+                (status,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute("SELECT * FROM feedback_queue ORDER BY id DESC").fetchall()
+        return [self._row_to_feedback(row) for row in rows]
+
+    def update_feedback_status(
+        self, item_id: int, status: Literal["pending", "approved", "dismissed"]
+    ) -> FeedbackItem:
+        cur = self._conn.execute(
+            "UPDATE feedback_queue SET status = ? WHERE id = ?",
+            (status, item_id),
+        )
+        self._conn.commit()
+        if cur.rowcount == 0:
+            raise KeyError(f"Feedback item {item_id} not found.")
+        return self.get_feedback(item_id)
+
+    def save_promoted_example(self, example: GoldenExample) -> None:
+        now = datetime.now(UTC).isoformat()
+        self._conn.execute(
+            """
+            INSERT INTO promoted_examples (question, contract_json, note, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (example.question, example.contract.model_dump_json(), example.note, now),
+        )
+        self._conn.commit()
+
+    def list_promoted_examples(self) -> list[GoldenExample]:
+        rows = self._conn.execute("SELECT * FROM promoted_examples ORDER BY id ASC").fetchall()
+        return [
+            GoldenExample(
+                question=row["question"],
+                contract=QueryContract.model_validate(json.loads(row["contract_json"])),
+                note=row["note"],
+            )
+            for row in rows
+        ]
+
+    def save_semantic_yaml(self, domain: str, yaml_text: str) -> None:
+        now = datetime.now(UTC).isoformat()
+        self._conn.execute(
+            """
+            INSERT INTO semantic_overrides (domain, yaml_text, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(domain) DO UPDATE SET
+                yaml_text = excluded.yaml_text,
+                updated_at = excluded.updated_at
+            """,
+            (domain, yaml_text, now),
+        )
+        self._conn.commit()
+
+    def load_semantic_yaml(self, domain: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT yaml_text FROM semantic_overrides WHERE domain = ?",
+            (domain,),
+        ).fetchone()
+        return str(row["yaml_text"]) if row is not None else None
+
+    @staticmethod
+    def _row_to_feedback(row: sqlite3.Row) -> FeedbackItem:
+        raw_contract = row["contract_json"]
+        contract = (
+            QueryContract.model_validate(json.loads(raw_contract)) if raw_contract else None
+        )
+        return FeedbackItem(
+            id=int(row["id"]),
+            session_id=str(row["session_id"]),
+            question=str(row["question"]),
+            sql=str(row["sql"]),
+            contract=contract,
+            note=str(row["note"]),
+            status=row["status"],
+            created_at=str(row["created_at"]),
+        )
+
+
+__all__ = ["FeedbackItem", "Field", "SqliteGovernanceStore"]

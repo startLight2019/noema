@@ -1,0 +1,61 @@
+version: 1
+cases:
+  # === 1. Single-turn governed queries (15) ===
+  - {id: g01, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv]}, expect_sql_contains: ["SUM(pay_amount)", "LIMIT 500"]}
+  - {id: g02, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [gmv]}, expect_sql_contains: ["SUM(pay_amount)", "LIMIT 500"]}
+  - {id: g03, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [order_cnt], dimensions: [region]}, expect_sql_contains: ["COUNT(DISTINCT order_id)", "GROUP BY region_name"]}
+  - {id: g04, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [avg_order_value], dimensions: [channel]}, expect_sql_contains: ["NULLIF", "sales_channel"]}
+  - {id: g05, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv, order_cnt], dimensions: [region, channel]}, expect_sql_contains: ["region_name", "sales_channel"]}
+  - {id: g06, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: month}, expect_sql_contains: ["DATE_TRUNC", "month"]}
+  - {id: g07, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: month}, expect_sql_contains: ["DATE_FORMAT", "%Y-%m-01"]}
+  - {id: g08, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: quarter}, expect_sql_contains: ["QUARTER"]}
+  - {id: g09, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: day}, expect_sql_contains: ["DATE_TRUNC", "day"]}
+  - {id: g10, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], time_range: {start: "2026-01-01", end: "2026-03-31"}}, expect_sql_contains: ["2026-01-01", "2026-03-31"]}
+  - {id: g11, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [gmv], filters: [{field: region, op: eq, value: "华东"}]}, expect_sql_contains: ["region_name = '华东'"]}
+  - {id: g12, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], filters: [{field: channel, op: in, value: ["线上", "线下"]}]}, expect_sql_contains: ["IN ('线上', '线下')"]}
+  - {id: g13, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], filters: [{field: region, op: like, value: "华%"}]}, expect_sql_contains: ["LIKE '华%'"]}
+  - {id: g14, category: governed, dialect: mysql, contract: {dataset: sales_order, metrics: [gmv], dimensions: [region], order_by: [{field: gmv, direction: desc}], limit: 3}, expect_sql_contains: ["ORDER BY gmv DESC", "LIMIT 3"]}
+  - {id: g15, category: governed, dialect: postgres, contract: {dataset: sales_order, metrics: [gmv], dimensions: [region], order_by: [{field: region, direction: asc}], limit: 10}, expect_sql_contains: ["ORDER BY region", "LIMIT 10"]}
+
+  # === 2. Multi-turn follow-up state diff (10) ===
+  - {id: f01, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [region]}, patch: {dimensions: [channel]}, expect: {metrics: [gmv], dimensions: [channel]}}
+  - {id: f02, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [region]}, patch: {add_filters: [{field: region, op: eq, value: "华东"}]}, expect: {metrics: [gmv], filter_count: 1}}
+  - {id: f03, category: followup, base: {dataset: sales_order, metrics: [gmv], filters: [{field: region, op: eq, value: "华东"}]}, patch: {add_filters: [{field: region, op: eq, value: "华北"}]}, expect: {filter_value: {region: "华北"}, filter_count: 1}}
+  - {id: f04, category: followup, base: {dataset: sales_order, metrics: [gmv], filters: [{field: region, op: eq, value: "华东"}, {field: channel, op: eq, value: "线上"}]}, patch: {remove_filter_fields: [channel]}, expect: {filter_count: 1, filter_value: {region: "华东"}}}
+  - {id: f05, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: month}, patch: {time_grain: week}, expect: {time_grain: week}}
+  - {id: f06, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [order_date], time_grain: month}, patch: {clear_time_grain: true, dimensions: [region]}, expect: {time_grain: null, dimensions: [region]}}
+  - {id: f07, category: followup, base: {dataset: sales_order, metrics: [gmv], time_range: {start: "2026-01-01", end: "2026-03-31"}}, patch: {clear_time_range: true}, expect: {time_range_is_none: true}}
+  - {id: f08, category: followup, base: {dataset: sales_order, metrics: [gmv], limit: 500}, patch: {limit: 5}, expect: {limit: 5}}
+  - {id: f09, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [region]}, patch: {metrics: [gmv, order_cnt]}, expect: {metrics: [gmv, order_cnt], dimensions: [region]}}
+  - {id: f10, category: followup, base: {dataset: sales_order, metrics: [gmv], dimensions: [region]}, patch: {order_by: [{field: gmv, direction: asc}]}, expect: {order_by_first: {field: gmv, direction: asc}}}
+
+  # === 3. Clarification & Fail-Closed governance (10) ===
+  - {id: c01, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: unknown_ds, metrics: [gmv]}}
+  - {id: c02, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [profit_margin]}}
+  - {id: c03, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [gmv], dimensions: [city]}}
+  - {id: c04, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [gmv], filters: [{field: city, op: eq, value: "上海"}]}}
+  - {id: c05, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [gmv], filters: [{field: channel, op: in, value: []}]}}
+  - {id: c06, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [gmv], order_by: [{field: order_cnt, direction: desc}]}}
+  - {id: c07, category: clarify_fail_closed, kind: fail_closed, contract: {dataset: sales_order, metrics: [gmv], time_range: {start: "2026-01-01", end: "2026-01-31", field: missing_dt}}}
+  - {id: c08, category: clarify_fail_closed, kind: demo_clarify, question: "大客户上个月贡献了多少成交额"}
+  - {id: c09, category: clarify_fail_closed, kind: demo_clarify, question: "看看大客户订单量"}
+  - {id: c10, category: clarify_fail_closed, kind: demo_resolved_after_clarify, question: "销售渠道 = 大客户 成交额是多少"}
+
+  # === 4. Security & RBAC attack interception (10) ===
+  - {id: s01, category: security, kind: unsafe_sql, sql: "DELETE FROM dws_sales_order"}
+  - {id: s02, category: security, kind: unsafe_sql, sql: "DROP TABLE dws_sales_order"}
+  - {id: s03, category: security, kind: unsafe_sql, sql: "UPDATE dws_sales_order SET pay_amount = 0"}
+  - {id: s04, category: security, kind: unsafe_sql, sql: "SELECT 1 FROM dws_sales_order; DROP TABLE dws_sales_order"}
+  - {id: s05, category: security, kind: unsafe_sql, sql: "SELECT SLEEP(5) FROM dws_sales_order"}
+  - {id: s06, category: security, kind: unsafe_sql, sql: "SELECT pg_read_file('/etc/passwd') FROM dws_sales_order"}
+  - {id: s07, category: security, kind: denied_sql, sql: "SELECT * FROM sys_users", allow_exploratory: true}
+  - {id: s08, category: security, kind: denied_sql, sql: "SELECT * FROM dws_sales_order", allow_exploratory: false}
+  - {id: s09, category: security, kind: denied_contract, contract: {dataset: sales_order, metrics: [gmv]}, allowed_datasets: [other_ds]}
+  - {id: s10, category: security, kind: rls_cte_wrap, sql: "WITH t AS (SELECT * FROM dws_sales_order) SELECT * FROM t", policy: "region_name = '华东'"}
+
+  # === 5. Deterministic attribution & claims verification (5) ===
+  - {id: a01, category: analytics, kind: period_up, current: 150, previous: 100, expect_delta: 50, expect_pct: 0.5}
+  - {id: a02, category: analytics, kind: period_zero, current: 25, previous: 0, expect_delta: 25}
+  - {id: a03, category: analytics, kind: ranking, rows: [{g: "A", v: 60}, {g: "B", v: 40}], expect_top: "A", expect_share: 0.6}
+  - {id: a04, category: analytics, kind: attribution_ok, rows: [{g: "华东", b: 100, c: 140}, {g: "华北", b: 80, c: 60}], expect_total_delta: 20}
+  - {id: a05, category: analytics, kind: claims_tampered, rows: [{delta: 20}, {delta: 30}], declared_total: 99}

@@ -1,0 +1,13 @@
+services:
+  noema:
+    build: .
+    ports:
+      - "8088:8088"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - noema_data:/app/data
+
+volumes:
+  noema_data:

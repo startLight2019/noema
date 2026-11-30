@@ -1,16 +1,21 @@
-"""FastAPI application exposing AG-UI streaming queries and zero-LLM contract execution."""
+"""FastAPI application exposing AG-UI streaming, zero-LLM pills, governance, and Web UI."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
+from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.routes_governance import build_governance_router
+from noema.api.runtime import RuntimeHolder
 from noema.core.compiler import compile_governed
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.executor import ReadOnlyExecutor, execute_governed_query
@@ -42,38 +47,77 @@ def _format_sse(event_type: str, payload: dict[str, object]) -> str:
     return f"event: {event_type}\ndata: {data}\n\n"
 
 
+def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
+    dist = web_dist_dir or (Path(__file__).resolve().parents[3] / "web" / "dist")
+    index_file = dist / "index.html"
+    if not index_file.exists():
+        return
+    assets_dir = dist / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+
+    @app.get("/", include_in_schema=False)
+    def serve_spa_index() -> FileResponse:
+        return FileResponse(index_file)
+
+
 def create_app(
     *,
     orchestrator: NoemaOrchestrator,
     domain: SemanticDomain,
     adapter: ReadOnlyExecutor,
     auth_provider: AuthProvider | None = None,
+    store: SqliteGovernanceStore | None = None,
+    web_dist_dir: Path | None = None,
 ) -> FastAPI:
-    """Create a FastAPI app with AG-UI SSE streaming and zero-LLM contract execution."""
-    app = FastAPI(title="Noema Data Agent API", version="0.1.0")
+    """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
+    app = FastAPI(title="Noema Data Agent API", version="0.2.0")
     resolver = auth_provider or _DefaultDevAuthProvider()
+    gov_store = store or SqliteGovernanceStore(":memory:")
+    holder = RuntimeHolder(
+        orchestrator=orchestrator,
+        domain=domain,
+        adapter=adapter,
+        store=gov_store,
+    )
+    app.state.holder = holder
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "domain": domain.domain}
+        return {"status": "ok", "domain": holder.domain.domain}
 
     @app.get("/api/v1/domain/metrics")
     def list_domain_metrics() -> dict[str, object]:
-        return domain.model_dump(mode="json")
+        return holder.domain.model_dump(mode="json")
 
     @app.post("/api/v1/query/stream")
     def stream_query(payload: StreamQueryRequest, request: Request) -> StreamingResponse:
         user_context = resolver.authenticate(request.headers)
-        turn = orchestrator.handle_turn(
+        turn = holder.orchestrator.handle_turn(
             session_id=payload.session_id,
             question=payload.question,
-            domain=domain,
+            domain=holder.domain,
             user_context=user_context,
-            adapter=adapter,
+            adapter=holder.adapter,
         )
 
         def event_generator() -> Iterator[str]:
             for event in turn.events:
+                if event.type == "RUN_FINISHED" and turn.execution is not None:
+                    snapshot_payload: dict[str, object] = {
+                        "name": "result_snapshot",
+                        "session_id": turn.session_id,
+                        "question": payload.question,
+                        "source": turn.source,
+                        "summary": turn.summary,
+                        "contract": (
+                            turn.state.last_contract.model_dump(mode="json")
+                            if turn.state.last_contract
+                            else None
+                        ),
+                        **turn.execution.model_dump(mode="json"),
+                    }
+                    yield _format_sse("CUSTOM", snapshot_payload)
                 yield _format_sse(event.type, event.payload)
 
         return StreamingResponse(event_generator(), media_type="text/event-stream")
@@ -83,13 +127,14 @@ def create_app(
         """Execute a QueryContract directly without calling an LLM (for interactive Query Pills)."""
         user_context = resolver.authenticate(request.headers)
         try:
-            # Compile check ensures contract validity before execution.
-            compile_governed(contract, domain, user_context, dialect=adapter.dialect)
-            result = execute_governed_query(contract, domain, user_context, adapter)
+            compile_governed(contract, holder.domain, user_context, dialect=holder.adapter.dialect)
+            result = execute_governed_query(contract, holder.domain, user_context, holder.adapter)
         except PermissionDeniedError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ContractValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return result.model_dump(mode="json")
 
+    app.include_router(build_governance_router(holder))
+    _mount_web_dist(app, web_dist_dir)
     return app

@@ -1,0 +1,195 @@
+"""Zero-config Noema server entrypoint supporting SQLite demo DB or live MySQL/PG."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+import yaml
+from fastapi import FastAPI
+
+from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
+from noema.adapters.storage import SqliteGovernanceStore
+from noema.agent import LlmClient, NoemaOrchestrator, OpenAICompatibleClient, RuleBasedDemoLlm
+from noema.api import create_app
+from noema.core import (
+    Dialect,
+    GoldenExample,
+    InMemoryKnowledgeStore,
+    QueryContract,
+    ReadOnlyExecutor,
+    SemanticDomain,
+    TrustedAsset,
+    load_semantic_domain,
+)
+
+_ROOT = Path(__file__).resolve().parents[2]
+_DEMO_YAML = _ROOT / "examples" / "demo" / "sales_domain.yaml"
+
+_SEED_ROWS = [
+    ("ORD-1001", "2026-01-10", "华东", "线上", 1200.00, "13811112222", 700.00),
+    ("ORD-1002", "2026-01-15", "华东", "线上", 800.00, "13811113333", 450.00),
+    ("ORD-1003", "2026-01-20", "华东", "线下", 1500.00, "13811114444", 900.00),
+    ("ORD-1004", "2026-02-05", "华东", "线上", 2100.00, "13811115555", 1200.00),
+    ("ORD-1005", "2026-02-12", "华北", "线上", 950.00, "13922221111", 500.00),
+    ("ORD-1006", "2026-02-18", "华北", "线下", 1350.00, "13922223333", 800.00),
+    ("ORD-1007", "2026-03-02", "华南", "线上", 1800.00, "13733331111", 1000.00),
+    ("ORD-1008", "2026-03-09", "华南", "大客户", 3200.00, "13733332222", 1800.00),
+    ("ORD-1009", "2026-03-14", "西南", "线上", 600.00, "13644441111", 350.00),
+    ("ORD-1010", "2026-03-22", "华东", "大客户", 4000.00, "13811116666", 2300.00),
+    ("ORD-1011", "2026-04-01", "华东", "线上", 500.00, "13811117777", 280.00),
+    ("ORD-1012", "2026-04-08", "华北", "大客户", 2500.00, "13922224444", 1400.00),
+]
+
+
+def _sqlite_date_trunc(grain: str, raw_date: str | None) -> str | None:
+    if not raw_date:
+        return None
+    d = date.fromisoformat(str(raw_date)[:10])
+    if grain == "year":
+        return f"{d.year:04d}-01-01"
+    if grain == "quarter":
+        q_month = ((d.month - 1) // 3) * 3 + 1
+        return f"{d.year:04d}-{q_month:02d}-01"
+    if grain == "month":
+        return f"{d.year:04d}-{d.month:02d}-01"
+    return d.isoformat()
+
+
+class SqliteDemoAdapter:
+    """Zero-config SQLite demo adapter implementing ReadOnlyExecutor."""
+
+    dialect: Dialect = "postgres"
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dws_sales_order (
+                    order_id TEXT PRIMARY KEY,
+                    order_dt TEXT NOT NULL,
+                    region_name TEXT NOT NULL,
+                    sales_channel TEXT NOT NULL,
+                    pay_amount REAL NOT NULL,
+                    phone TEXT NOT NULL,
+                    secret_cost REAL NOT NULL
+                )
+                """
+            )
+            conn.execute("DELETE FROM dws_sales_order")
+            conn.executemany(
+                "INSERT INTO dws_sales_order VALUES (?, ?, ?, ?, ?, ?, ?)",
+                _SEED_ROWS,
+            )
+            conn.commit()
+
+    def execute_read_only(self, sql: str) -> tuple[list[str], list[dict[str, Any]]]:
+        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
+            conn.create_function("DATE_TRUNC", 2, _sqlite_date_trunc)
+            cur = conn.execute(sql)
+            cols = [desc[0] for desc in cur.description or ()]
+            rows = [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
+            return cols, rows
+
+
+def _build_default_knowledge() -> InMemoryKnowledgeStore:
+    assets = (
+        TrustedAsset(
+            id="asset-region-gmv",
+            title="各大区成交额与订单量总览",
+            trigger_phrases=("各大区成交额", "查看各大区成交额", "各区域销售额"),
+            contract=QueryContract(
+                dataset="sales_order",
+                metrics=("gmv", "order_cnt"),
+                dimensions=("region",),
+            ),
+            description="官方认证大区维度核心指标看板口径",
+        ),
+        TrustedAsset(
+            id="asset-monthly-trend",
+            title="月度成交额趋势",
+            trigger_phrases=("月度成交额趋势", "每月销售额趋势"),
+            contract=QueryContract(
+                dataset="sales_order",
+                metrics=("gmv", "order_cnt"),
+                dimensions=("order_date",),
+                time_grain="month",
+            ),
+            description="按自然月聚合平台总 GMV 与单量",
+        ),
+    )
+    examples = (
+        GoldenExample(
+            question="各渠道的成交额和客单价是多少",
+            contract=QueryContract(
+                dataset="sales_order",
+                metrics=("gmv", "avg_order_value"),
+                dimensions=("channel",),
+            ),
+        ),
+        GoldenExample(
+            question="华东区各渠道成交额排名",
+            contract=QueryContract(
+                dataset="sales_order",
+                metrics=("gmv",),
+                dimensions=("channel",),
+            ),
+        ),
+    )
+    return InMemoryKnowledgeStore(trusted_assets=assets, golden_examples=examples)
+
+
+def _select_llm() -> LlmClient:
+    api_key = os.environ.get("NOEMA_LLM_API_KEY", "").strip()
+    base_url = os.environ.get("NOEMA_LLM_BASE_URL", "").strip()
+    model = os.environ.get("NOEMA_LLM_MODEL", "").strip()
+    if api_key and base_url and model:
+        return OpenAICompatibleClient(base_url=base_url, api_key=api_key, model=model)
+    return RuleBasedDemoLlm()
+
+
+def _select_adapter(data_dir: Path) -> ReadOnlyExecutor:
+    ds_url = os.environ.get("NOEMA_DATASOURCE_URL", "").strip()
+    if ds_url:
+        dialect: Dialect = "mysql" if ds_url.startswith("mysql") else "postgres"
+        return SqlAlchemyDatasourceAdapter(ds_url, dialect=dialect)
+    return SqliteDemoAdapter(data_dir / "demo_sales.db")
+
+
+def build_runtime_app(*, data_dir: Path | None = None) -> FastAPI:
+    """Build the runnable Noema FastAPI application with governance storage."""
+    active_dir = data_dir or (_ROOT / "data")
+    domain_path = Path(os.environ.get("NOEMA_DOMAIN_YAML", str(_DEMO_YAML)))
+    domain = load_semantic_domain(domain_path)
+    store = SqliteGovernanceStore(str(active_dir / "noema_governance.db"))
+    override_yaml = store.load_semantic_yaml(domain.domain)
+    if override_yaml:
+        domain = SemanticDomain.model_validate(yaml.safe_load(override_yaml))
+
+    knowledge = _build_default_knowledge()
+    promoted = store.list_promoted_examples()
+    if promoted:
+        knowledge = InMemoryKnowledgeStore(
+            trusted_assets=knowledge.trusted_assets,
+            golden_examples=(*knowledge.golden_examples, *promoted),
+        )
+
+    orchestrator = NoemaOrchestrator(llm=_select_llm(), knowledge=knowledge)
+    adapter = _select_adapter(active_dir)
+    return create_app(orchestrator=orchestrator, domain=domain, adapter=adapter, store=store)
+
+
+def main() -> None:
+    host = os.environ.get("NOEMA_HOST", "127.0.0.1")
+    port = int(os.environ.get("NOEMA_PORT", "8088"))
+    uvicorn.run(build_runtime_app(), host=host, port=port)
+
+
+if __name__ == "__main__":
+    main()

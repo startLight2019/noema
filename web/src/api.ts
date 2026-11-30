@@ -1,0 +1,129 @@
+import type {
+  FeedbackItem,
+  QueryContract,
+  SemanticDomainMeta,
+  TrustedAssetItem,
+} from "./types";
+
+export async function fetchDomainMetrics(): Promise<SemanticDomainMeta> {
+  const res = await fetch("/api/v1/domain/metrics");
+  if (!res.ok) throw new Error("Failed to load domain metadata");
+  return res.json();
+}
+
+export async function executeContractDirect(contract: QueryContract): Promise<{
+  compiled: {
+    track: "governed" | "exploratory";
+    dialect: string;
+    sql: string;
+    tables: string[];
+    applied_row_policies: string[];
+  };
+  columns: string[];
+  rows: Record<string, unknown>[];
+  snapshot_hash: string;
+}> {
+  const res = await fetch("/api/v1/query/contract", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(contract),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function streamNaturalQuery(
+  sessionId: string,
+  question: string,
+  onEvent: (eventType: string, payload: Record<string, unknown>) => void,
+): Promise<void> {
+  const res = await fetch("/api/v1/query/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, question }),
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`Query failed: HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      const dataLine = frame
+        .split("\n")
+        .find((line) => line.startsWith("data: "));
+      if (!dataLine) continue;
+      const parsed = JSON.parse(dataLine.slice(6)) as {
+        type: string;
+        payload: Record<string, unknown>;
+      };
+      onEvent(parsed.type, parsed.payload);
+    }
+  }
+}
+
+export async function fetchTrustedAssets(): Promise<TrustedAssetItem[]> {
+  const res = await fetch("/api/v1/trusted-assets");
+  return res.ok ? res.json() : [];
+}
+
+export async function fetchSemanticYaml(): Promise<{ domain: string; yaml_text: string }> {
+  const res = await fetch("/api/v1/semantic/yaml");
+  if (!res.ok) throw new Error("Failed to load semantic YAML");
+  return res.json();
+}
+
+export async function saveSemanticYaml(yamlText: string): Promise<{ ok: boolean; yaml_text: string }> {
+  const res = await fetch("/api/v1/semantic/yaml", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ yaml_text: yamlText }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Invalid YAML");
+  return data;
+}
+
+export async function fetchFeedback(): Promise<FeedbackItem[]> {
+  const res = await fetch("/api/v1/feedback");
+  return res.ok ? res.json() : [];
+}
+
+export async function submitFeedback(payload: {
+  session_id: string;
+  question: string;
+  sql: string;
+  contract: QueryContract | null;
+  note: string;
+}): Promise<FeedbackItem> {
+  const res = await fetch("/api/v1/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to submit feedback");
+  return res.json();
+}
+
+export async function promoteFeedback(id: number): Promise<void> {
+  const res = await fetch(`/api/v1/feedback/${id}/promote`, { method: "POST" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "Promote failed");
+  }
+}
+
+export async function dismissFeedback(id: number): Promise<void> {
+  const res = await fetch(`/api/v1/feedback/${id}/dismiss`, { method: "POST" });
+  if (!res.ok) throw new Error("Dismiss failed");
+}
