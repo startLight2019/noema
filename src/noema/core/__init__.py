@@ -1,4 +1,4 @@
-"""Deterministic kernel for Noema: semantic models, compiler, executor, and analytics."""
+"""Deterministic kernel for Noema: semantic models, compiler, state, RAG, and verifier."""
 
 from noema.core.analytics import (
     AttributionResult,
@@ -46,18 +46,39 @@ from noema.core.profiler import (
     profile_to_semantic_domain,
 )
 from noema.core.semantic import dump_semantic_domain, load_semantic_domain
+from noema.core.state import (
+    ClarificationOption,
+    ClarificationRequest,
+    ContractPatch,
+    SessionQueryState,
+    apply_contract_patch,
+)
+from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore, TrustedAsset
+from noema.core.verifier import (
+    AnalysisClaim,
+    ClaimViolation,
+    VerificationReport,
+    verify_analysis_claims,
+)
 
 __all__ = [
+    "AnalysisClaim",
     "AttributionResult",
     "AttributionRow",
+    "ClaimViolation",
+    "ClarificationOption",
+    "ClarificationRequest",
     "ColumnMask",
     "ColumnSchema",
     "CompiledQuery",
+    "ContractPatch",
     "ContractValidationError",
     "Dialect",
     "DimensionDef",
     "FilterClause",
     "ForeignKeySchema",
+    "GoldenExample",
+    "InMemoryKnowledgeStore",
     "MetricDef",
     "NoemaError",
     "OrderClause",
@@ -70,11 +91,15 @@ __all__ = [
     "RowPolicy",
     "SemanticDataset",
     "SemanticDomain",
+    "SessionQueryState",
     "TableSchema",
     "TimeRange",
+    "TrustedAsset",
     "UnsafeSqlError",
     "UserContext",
+    "VerificationReport",
     "apply_column_masks",
+    "apply_contract_patch",
     "assert_read_only_select",
     "compile_exploratory",
     "compile_governed",
@@ -88,4 +113,5 @@ __all__ = [
     "export_rows_to_xlsx",
     "load_semantic_domain",
     "profile_to_semantic_domain",
+    "verify_analysis_claims",
 ]
