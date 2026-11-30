@@ -107,7 +107,9 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
-      instance.dispose();
+      if (!instance.isDisposed()) {
+        instance.dispose();
+      }
     };
   }, [columns, rows, mode, dark, labelCol, numericCols, allNullOrEmpty, isScalarKpi]);
 
@@ -232,9 +234,9 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
       </div>
 
       {mode !== "table" && numericCols.length > 0 ? (
-        <div ref={chartRef} style={{ width: "100%", height: 240 }} />
+        <div key="chart-view-echarts" ref={chartRef} style={{ width: "100%", height: 240 }} />
       ) : (
-        <div style={{ overflowX: "auto" }}>
+        <div key="chart-view-table" style={{ overflowX: "auto" }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -249,6 +251,10 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
                   {columns.map((col, colIdx) => {
                     const val = row[col];
                     const canSelect = colIdx === 0 && onDrill && numericCols.length > 0 && val !== null;
+                    const displayVal =
+                      typeof val === "number"
+                        ? val.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+                        : String(val ?? "");
                     return (
                       <td key={col} className={typeof val === "number" ? "mono" : undefined}>
                         {canSelect ? (
@@ -264,10 +270,10 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
                             onClick={() => setSelectedLabel(String(val))}
                             title="点击选中并下钻"
                           >
-                            {String(val ?? "")}
+                            {displayVal}
                           </button>
                         ) : (
-                          String(val ?? "")
+                          displayVal
                         )}
                       </td>
                     );
