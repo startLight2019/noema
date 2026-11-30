@@ -1,9 +1,9 @@
 version: 1
 domain: fresh_supply
-description: "B2B 生鲜供应链销售分析语义域（MySQL fresh_supply_bi.ads_sale_detail，覆盖 2024-11-01 至 2026-10-20 共 5000 条真实交易明细）。"
+description: "B2B 生鲜供应链销售分析语义域（复用 yolo-data 样例库 MySQL 表 ads_sale_detail，覆盖 2024-11-01 至 2026-10-20 共 5000 条交易明细）。"
 datasets:
   - name: sale_detail
-    datasource: fresh_supply_bi
+    datasource: yolo-data
     table: ads_sale_detail
     description: "生鲜供应链B2B销售明细表（5000条真实订单明细，时间跨度 2024-11-01 至 2026-10-20，10月数据截至 2026-10-20）"
     default_time_field: sales_date
