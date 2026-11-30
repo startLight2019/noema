@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.orchestrator import NoemaOrchestrator
 from noema.core.doc_search import MarkdownDocIndex
@@ -15,12 +16,13 @@ from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore
 
 @dataclass
 class RuntimeHolder:
-    """Holds live domain semantics, model selection, docs, knowledge store, and persistence."""
+    """Holds live domain semantics, model selection, docs, board, knowledge, and governance."""
 
     orchestrator: NoemaOrchestrator
     domain: SemanticDomain
     adapter: ReadOnlyExecutor
     store: SqliteGovernanceStore
+    board_store: SqliteBoardStore = field(default_factory=SqliteBoardStore)
     doc_index: MarkdownDocIndex = field(default_factory=MarkdownDocIndex)
     llm_mode: Literal["llm", "demo"] = "demo"
     available_models: list[str] = field(default_factory=list)

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Command, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { Command, Moon, Pin, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   executeContractDirect,
   fetchDomainMetrics,
   fetchModels,
   fetchTrustedAssets,
+  pinBoardCard,
   streamNaturalQuery,
   switchActiveModel,
   type ModelsState,
 } from "./api";
+import { BentoBoard } from "./components/BentoBoard";
 import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
@@ -34,7 +36,8 @@ const STARTERS = [
 
 export function App() {
   const [dark, setDark] = useState(false);
-  const [tab, setTab] = useState<"ask" | "why" | "semantic" | "calibration">("ask");
+  const [tab, setTab] = useState<"ask" | "board" | "why" | "semantic" | "calibration">("ask");
+  const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId] = useState(() => `web-${Math.random().toString(36).slice(2, 8)}`);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [assets, setAssets] = useState<TrustedAssetItem[]>([]);
@@ -215,6 +218,9 @@ export function App() {
           <button className={`nav-tab ${tab === "ask" ? "active" : ""}`} onClick={() => setTab("ask")}>
             问数台
           </button>
+          <button className={`nav-tab ${tab === "board" ? "active" : ""}`} onClick={() => setTab("board")}>
+            活看板 · Pulse
+          </button>
           <button className={`nav-tab ${tab === "why" ? "active" : ""}`} onClick={() => setTab("why")}>
             根因调查
           </button>
@@ -266,6 +272,9 @@ export function App() {
       </header>
 
       <main className="main-container">
+        {tab === "board" && (
+          <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
+        )}
         {tab === "why" && <WhyPanel dataset={primaryDataset} />}
         {tab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
         {tab === "calibration" && <CalibrationQueueView />}
@@ -293,21 +302,37 @@ export function App() {
               <div className="turn-header">
                 <span className="turn-question">{turn.question}</span>
                 {!turn.loading && (
-                  <button
-                    className={`badge ${turn.source}`}
-                    onClick={() => turn.compiled && setDrawerTurnId(turn.id)}
-                  >
-                    <ShieldCheck size={13} />
-                    {turn.source === "trusted_asset"
-                      ? "认证资产 · 证据"
-                      : turn.source === "governed"
-                        ? "治理口径 · 证据"
-                        : turn.source === "exploratory"
-                          ? "探索 SQL · 证据"
-                          : turn.source === "clarify"
-                            ? "待澄清"
-                            : "已拦截"}
-                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {turn.contract && (
+                      <button
+                        className="icon-btn"
+                        disabled={Boolean(pinnedIds[turn.id])}
+                        onClick={() => {
+                          if (!turn.contract) return;
+                          pinBoardCard(turn.question, turn.contract)
+                            .then(() => setPinnedIds((p) => ({ ...p, [turn.id]: true })))
+                            .catch(() => {});
+                        }}
+                      >
+                        <Pin size={12} /> {pinnedIds[turn.id] ? "已固定" : "Pin 到活看板"}
+                      </button>
+                    )}
+                    <button
+                      className={`badge ${turn.source}`}
+                      onClick={() => turn.compiled && setDrawerTurnId(turn.id)}
+                    >
+                      <ShieldCheck size={13} />
+                      {turn.source === "trusted_asset"
+                        ? "认证资产 · 证据"
+                        : turn.source === "governed"
+                          ? "治理口径 · 证据"
+                          : turn.source === "exploratory"
+                            ? "探索 SQL · 证据"
+                            : turn.source === "clarify"
+                              ? "待澄清"
+                              : "已拦截"}
+                    </button>
+                  </div>
                 )}
               </div>
 

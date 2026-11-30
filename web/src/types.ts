@@ -134,6 +134,47 @@ export interface TurnItem {
   clarification: ClarificationPayload | null;
 }
 
+export interface BoardCardLive {
+  id: string;
+  title: string;
+  contract: QueryContract;
+  created_at: string;
+  error?: string;
+  execution?: {
+    columns: string[];
+    rows: Record<string, unknown>[];
+    row_count: number;
+    snapshot_hash: string;
+  };
+}
+
+export interface PulseRuleItem {
+  id: string;
+  name: string;
+  dataset: string;
+  metric: string;
+  base_period: { start: string; end: string };
+  current_period: { start: string; end: string };
+  threshold_pct: number;
+  direction: "any" | "drop" | "spike";
+}
+
+export interface PulseAlertItem {
+  rule_id: string;
+  rule_name: string;
+  triggered: boolean;
+  severity: "info" | "warning" | "critical";
+  overall: {
+    current: number;
+    previous: number;
+    delta: number;
+    pct_change: number | null;
+  };
+  why_report?: WhyReport | null;
+  markdown_brief: string;
+  evaluated_at: string;
+}
+
 export interface TrustedAssetItem {
   id: string;
   title: string;

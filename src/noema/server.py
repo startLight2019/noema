@@ -13,7 +13,7 @@ import yaml
 from fastapi import FastAPI
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
-from noema.adapters.storage import SqliteGovernanceStore
+from noema.adapters.storage import SqliteBoardStore, SqliteGovernanceStore
 from noema.agent import LlmClient, NoemaOrchestrator, OpenAICompatibleClient, RuleBasedDemoLlm
 from noema.api import create_app
 from noema.core import (
@@ -21,9 +21,11 @@ from noema.core import (
     GoldenExample,
     InMemoryKnowledgeStore,
     MarkdownDocIndex,
+    PulseRule,
     QueryContract,
     ReadOnlyExecutor,
     SemanticDomain,
+    TimeRange,
     TrustedAsset,
     load_semantic_domain,
 )
@@ -215,11 +217,26 @@ def build_runtime_app(
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     adapter = _select_adapter(active_dir)
     doc_index = MarkdownDocIndex.from_files([_DEMO_GLOSSARY])
+    board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
+    if not board_store.list_rules():
+        board_store.save_rule(
+            PulseRule(
+                id="pulse-gmv-bimonth",
+                name="成交额双月波动监控",
+                dataset="sales_order",
+                metric="gmv",
+                base_period=TimeRange(start=date(2026, 1, 1), end=date(2026, 2, 28)),
+                current_period=TimeRange(start=date(2026, 3, 1), end=date(2026, 4, 30)),
+                threshold_pct=0.20,
+                direction="any",
+            )
+        )
     return create_app(
         orchestrator=orchestrator,
         domain=domain,
         adapter=adapter,
         store=store,
+        board_store=board_store,
         doc_index=doc_index,
         llm_mode=llm_mode,
         available_models=available_models,

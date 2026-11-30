@@ -1,6 +1,9 @@
 import type {
+  BoardCardLive,
   DocCitation,
   FeedbackItem,
+  PulseAlertItem,
+  PulseRuleItem,
   QueryContract,
   SemanticDomainMeta,
   TrustedAssetItem,
@@ -172,4 +175,50 @@ export async function runWhyInvestigation(payload: {
 export async function searchDocs(query: string): Promise<DocCitation[]> {
   const res = await fetch(`/api/v1/docs/search?q=${encodeURIComponent(query)}`);
   return res.ok ? res.json() : [];
+}
+
+export async function fetchBoardCards(): Promise<BoardCardLive[]> {
+  const res = await fetch("/api/v1/board/cards?live=true");
+  return res.ok ? res.json() : [];
+}
+
+export async function pinBoardCard(title: string, contract: QueryContract): Promise<void> {
+  const res = await fetch("/api/v1/board/cards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, contract }),
+  });
+  if (!res.ok) throw new Error("Pin card failed");
+}
+
+export async function deleteBoardCard(id: string): Promise<void> {
+  const res = await fetch(`/api/v1/board/cards/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Delete card failed");
+}
+
+export async function fetchPulseRules(): Promise<PulseRuleItem[]> {
+  const res = await fetch("/api/v1/pulse/rules");
+  return res.ok ? res.json() : [];
+}
+
+export async function createPulseRule(rule: PulseRuleItem): Promise<void> {
+  const res = await fetch("/api/v1/pulse/rules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(rule),
+  });
+  if (!res.ok) throw new Error("Create rule failed");
+}
+
+export async function runPulseCheck(payload?: {
+  webhook_url?: string;
+  channel?: "generic" | "wecom" | "feishu";
+}): Promise<{ alerts: PulseAlertItem[]; notified_count: number }> {
+  const res = await fetch("/api/v1/pulse/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  if (!res.ok) throw new Error("Pulse run failed");
+  return res.json();
 }

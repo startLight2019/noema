@@ -47,6 +47,7 @@ from noema.core.profiler import (
     TableSchema,
     profile_to_semantic_domain,
 )
+from noema.core.pulse import PulseAlert, PulseRule, evaluate_pulse_rule
 from noema.core.semantic import dump_semantic_domain, load_semantic_domain
 from noema.core.state import (
     ClarificationOption,
@@ -96,6 +97,8 @@ __all__ = [
     "OrderClause",
     "PeriodComparison",
     "PermissionDeniedError",
+    "PulseAlert",
+    "PulseRule",
     "QueryContract",
     "QueryExecutionResult",
     "RankedShareRow",
@@ -123,6 +126,7 @@ __all__ = [
     "compute_shares_and_ranking",
     "compute_snapshot_hash",
     "dump_semantic_domain",
+    "evaluate_pulse_rule",
     "execute_exploratory_query",
     "execute_governed_query",
     "export_rows_to_xlsx",

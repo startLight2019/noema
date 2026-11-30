@@ -13,10 +13,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
+from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
+from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.runtime import RuntimeHolder
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
@@ -71,6 +74,7 @@ def create_app(
     adapter: ReadOnlyExecutor,
     auth_provider: AuthProvider | None = None,
     store: SqliteGovernanceStore | None = None,
+    board_store: SqliteBoardStore | None = None,
     doc_index: MarkdownDocIndex | None = None,
     web_dist_dir: Path | None = None,
     llm_mode: Literal["llm", "demo"] = "demo",
@@ -78,14 +82,16 @@ def create_app(
     active_model: str = "RuleBasedDemoLlm",
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
-    app = FastAPI(title="Noema Data Agent API", version="0.3.0")
+    app = FastAPI(title="Noema Data Agent API", version="0.4.0")
     resolver = auth_provider or _DefaultDevAuthProvider()
     gov_store = store or SqliteGovernanceStore(":memory:")
+    b_store = board_store or SqliteBoardStore(":memory:")
     holder = RuntimeHolder(
         orchestrator=orchestrator,
         domain=domain,
         adapter=adapter,
         store=gov_store,
+        board_store=b_store,
         doc_index=doc_index or MarkdownDocIndex(),
         llm_mode=llm_mode,
         available_models=list(available_models or []),
@@ -164,5 +170,7 @@ def create_app(
 
     app.include_router(build_governance_router(holder))
     app.include_router(build_analysis_router(holder, resolver))
+    app.include_router(build_pulse_board_router(holder, resolver))
+    app.include_router(build_a2a_router(holder, resolver))
     _mount_web_dist(app, web_dist_dir)
     return app
