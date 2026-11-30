@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import uvicorn
 import yaml
@@ -14,7 +16,13 @@ from fastapi import FastAPI
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.adapters.storage import SqliteBoardStore, SqliteGovernanceStore
-from noema.agent import LlmClient, NoemaOrchestrator, OpenAICompatibleClient, RuleBasedDemoLlm
+from noema.agent import (
+    LlmClient,
+    NoemaOrchestrator,
+    OpenAICompatibleClient,
+    RuleBasedDemoLlm,
+    TraceRecorder,
+)
 from noema.api import create_app
 from noema.core import (
     Dialect,
@@ -182,12 +190,25 @@ def _select_llm() -> tuple[LlmClient, Literal["llm", "demo"], list[str], str]:
     return RuleBasedDemoLlm(), "demo", [], "RuleBasedDemoLlm"
 
 
-def _select_adapter(data_dir: Path) -> ReadOnlyExecutor:
+def _select_adapter(data_dir: Path) -> tuple[ReadOnlyExecutor, str]:
     ds_url = os.environ.get("NOEMA_DATASOURCE_URL", "").strip()
     if ds_url:
         dialect: Dialect = "mysql" if ds_url.startswith("mysql") else "postgres"
-        return SqlAlchemyDatasourceAdapter(ds_url, dialect=dialect)
-    return SqliteDemoAdapter(data_dir / "demo_sales.db")
+        return SqlAlchemyDatasourceAdapter(ds_url, dialect=dialect), _format_datasource_label(
+            ds_url, data_dir
+        )
+    return SqliteDemoAdapter(data_dir / "demo_sales.db"), "sqlite · demo_sales.db"
+
+
+def _format_datasource_label(ds_url: str, data_dir: Path) -> str:
+    if not ds_url:
+        return f"sqlite · {(data_dir / 'demo_sales.db').name}"
+    parsed = urlparse(ds_url)
+    proto = parsed.scheme.split("+", 1)[0]
+    host = parsed.hostname or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    db_name = parsed.path.lstrip("/") or "default"
+    return f"{proto} · {host}{port}/{db_name}"
 
 
 def build_runtime_app(
@@ -215,7 +236,8 @@ def build_runtime_app(
 
     llm_client, llm_mode, available_models, active_model = _select_llm()
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
-    adapter = _select_adapter(active_dir)
+    adapter, datasource_label = _select_adapter(active_dir)
+    trace_recorder = TraceRecorder(active_dir / "noema_traces.jsonl")
     doc_index = MarkdownDocIndex.from_files([_DEMO_GLOSSARY])
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
     if not board_store.list_rules():
@@ -241,14 +263,29 @@ def build_runtime_app(
         llm_mode=llm_mode,
         available_models=available_models,
         active_model=active_model,
+        trace_recorder=trace_recorder,
+        datasource_label=datasource_label,
     )
 
 
 def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
     load_dotenv(_ROOT / ".env")
     host = os.environ.get("NOEMA_HOST", "127.0.0.1")
     port = int(os.environ.get("NOEMA_PORT", "8088"))
-    uvicorn.run(build_runtime_app(), host=host, port=port)
+    app = build_runtime_app()
+    holder = app.state.holder
+    logging.getLogger("noema.server").info(
+        "Noema 启动: datasource=%s dialect=%s llm_mode=%s active_model=%s",
+        holder.datasource_label,
+        holder.adapter.dialect,
+        holder.llm_mode,
+        holder.active_model,
+    )
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":

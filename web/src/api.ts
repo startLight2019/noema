@@ -16,7 +16,10 @@ export async function fetchDomainMetrics(): Promise<SemanticDomainMeta> {
   return res.json();
 }
 
-export async function executeContractDirect(contract: QueryContract): Promise<{
+export async function executeContractDirect(
+  contract: QueryContract,
+  sessionId?: string,
+): Promise<{
   compiled: {
     track: "governed" | "exploratory";
     dialect: string;
@@ -28,9 +31,13 @@ export async function executeContractDirect(contract: QueryContract): Promise<{
   rows: Record<string, unknown>[];
   snapshot_hash: string;
 }> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (sessionId) {
+    headers["x-session-id"] = sessionId;
+  }
   const res = await fetch("/api/v1/query/contract", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(contract),
   });
   if (!res.ok) {
@@ -137,6 +144,8 @@ export interface ModelsState {
   mode: "llm" | "demo";
   active_model: string;
   models: string[];
+  dialect?: string;
+  datasource?: string;
 }
 
 export async function fetchModels(): Promise<ModelsState> {

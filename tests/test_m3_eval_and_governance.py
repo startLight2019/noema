@@ -54,7 +54,13 @@ def test_sqlite_governance_store_roundtrip(tmp_path: Path) -> None:
 def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
+    for var in (
+        "NOEMA_LLM_API_KEY",
+        "NOEMA_LLM_BASE_URL",
+        "NOEMA_LLM_MODEL",
+        "NOEMA_LLM_MODELS",
+        "NOEMA_DATASOURCE_URL",
+    ):
         monkeypatch.delenv(var, raising=False)
     app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
     client = TestClient(app)
@@ -64,6 +70,8 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
         "domain": "sales",
         "llm_mode": "demo",
         "active_model": "RuleBasedDemoLlm",
+        "dialect": "postgres",
+        "datasource": "sqlite · demo_sales.db",
     }
 
     assets = client.get("/api/v1/trusted-assets").json()
@@ -118,7 +126,13 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
 def test_dotenv_loading_and_runtime_model_switching(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
+    for var in (
+        "NOEMA_LLM_API_KEY",
+        "NOEMA_LLM_BASE_URL",
+        "NOEMA_LLM_MODEL",
+        "NOEMA_LLM_MODELS",
+        "NOEMA_DATASOURCE_URL",
+    ):
         monkeypatch.delenv(var, raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text(
@@ -139,6 +153,8 @@ def test_dotenv_loading_and_runtime_model_switching(
         "mode": "llm",
         "active_model": "Model-A",
         "models": ["Model-A", "Model-B"],
+        "dialect": "postgres",
+        "datasource": "sqlite · demo_sales.db",
     }
     switched = client.post("/api/v1/models/active", json={"model": "Model-B"})
     assert switched.status_code == 200

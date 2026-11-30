@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 from noema.core.models import SemanticDomain
 from noema.core.state import SessionQueryState
@@ -66,6 +67,7 @@ _SYSTEM_PROMPT = """你是 Noema（格物问数），一个契约优先（Contra
 
 严格规则：
 - 只允许引用 domain 中存在的 dataset、metric.name 与 dimension.name；禁止捏造字段。
+- 相对时间（如“上个月”、“本月”、“最近7天”、“今年”）必须严格基于输入中的 current_date 推算；若数据集 description 中注明的覆盖区间与用户要求月份无交集，仍按真实请求范围生成并在 explanation 中提醒。
 - 如果 previous_error 不为空，必须根据报错修正 JSON。"""
 
 
@@ -83,6 +85,7 @@ def build_planner_prompts(
     ]
     user_payload = {
         "question": question,
+        "current_date": date.today().isoformat(),
         "domain": domain.model_dump(mode="json"),
         "session_state": state.model_dump(mode="json"),
         "golden_examples": examples,

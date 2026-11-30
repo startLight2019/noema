@@ -133,6 +133,8 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "mode": holder.llm_mode,
             "active_model": holder.active_model,
             "models": holder.available_models,
+            "dialect": holder.adapter.dialect,
+            "datasource": holder.datasource_label,
         }
 
     @router.post("/models/active")
@@ -146,6 +148,16 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "mode": holder.llm_mode,
             "active_model": holder.active_model,
             "models": holder.available_models,
+            "dialect": holder.adapter.dialect,
+            "datasource": holder.datasource_label,
         }
+
+    @router.get("/debug/traces")
+    def list_debug_traces(limit: int = 30, only_errors: bool = False) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(limit, 100))
+        return [
+            item.model_dump(mode="json")
+            for item in holder.trace_recorder.list_recent(limit=safe_limit, only_errors=only_errors)
+        ]
 
     return router

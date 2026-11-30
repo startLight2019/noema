@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function QueryPills({ contract, dataset, onChange }: Props) {
-  const activeMetric = contract.metrics[0] ?? dataset.metrics[0]?.name;
+  const activeMetric = contract.metrics[0] ?? dataset.metrics[0]?.name ?? "";
   const activeDim = contract.dimensions[0] ?? "";
 
   return (
@@ -61,9 +61,13 @@ export function QueryPills({ contract, dataset, onChange }: Props) {
                 dimMeta && (dimMeta.type === "date" || dimMeta.type === "datetime")
                   ? contract.time_grain || "month"
                   : null,
+              order_by: contract.order_by.filter(
+                (o) => contract.metrics.includes(o.field) || o.field === dim,
+              ),
             });
           }}
         >
+          <option value="">不分组（总计）</option>
           {dataset.dimensions.map((d) => (
             <option key={d.name} value={d.name}>
               {d.aliases[0] || d.name}
@@ -91,6 +95,22 @@ export function QueryPills({ contract, dataset, onChange }: Props) {
             <option value="year">按年</option>
           </select>
         </label>
+      )}
+
+      {contract.time_range && (
+        <span className="pill">
+          <span style={{ color: "var(--text-muted)" }}>时间</span>
+          <span className="mono">
+            {contract.time_range.start} ~ {contract.time_range.end}
+          </span>
+          <button
+            className="pill-remove"
+            title="移除时间范围"
+            onClick={() => onChange({ ...contract, time_range: null })}
+          >
+            ×
+          </button>
+        </span>
       )}
 
       {contract.filters.map((f, idx) => (

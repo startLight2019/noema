@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Command, Moon, Pin, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   executeContractDirect,
   fetchDomainMetrics,
@@ -21,6 +21,7 @@ import type {
   ClarificationPayload,
   CompiledMeta,
   DocCitation,
+  ErrorDetail,
   QueryContract,
   SemanticDomainMeta,
   TrustedAssetItem,
@@ -30,9 +31,19 @@ import type {
 const STARTERS = [
   "各大区成交额",
   "按月看成交额和订单量趋势",
-  "按渠道拆呢",
-  "看看大客户上个月表现",
+  "华东区各渠道成交额",
+  "大客户3月和4月的客单价趋势",
 ];
+
+function errorBadgeText(err?: ErrorDetail | null): string {
+  if (!err) return "执行异常 · 诊断";
+  if (err.category === "permission_denied") return "权限拦截 · 诊断";
+  if (err.category === "network_error") return "网关连接异常 · 诊断";
+  if (err.category === "llm_http_error") return "模型接口异常 · 诊断";
+  if (err.category === "db_error") return "数据库异常 · 诊断";
+  if (err.category === "validation_error") return "契约校验失败 · 诊断";
+  return "执行异常 · 诊断";
+}
 
 export function App() {
   const [dark, setDark] = useState(false);
@@ -119,6 +130,7 @@ export function App() {
         snapshot_hash: "",
         doc_citations: [],
         clarification: null,
+        error_detail: null,
       },
     ]);
 
@@ -158,6 +170,7 @@ export function App() {
                 loading: false,
                 source: "error",
                 summary: String(payload.error || "执行失败"),
+                error_detail: (payload.error_detail as ErrorDetail | null) || null,
               };
             }
             if (eventType === "RUN_FINISHED") {
@@ -184,23 +197,129 @@ export function App() {
   };
 
   const handlePillChange = async (turnId: string, nextContract: QueryContract) => {
-    const res = await executeContractDirect(nextContract);
-    setTurns((prev) =>
-      prev.map((t) =>
-        t.id === turnId
-          ? {
-              ...t,
-              source: "governed",
-              contract: nextContract,
-              compiled: res.compiled,
-              columns: res.columns,
-              rows: res.rows,
-              snapshot_hash: res.snapshot_hash,
-              summary: "已通过可编辑查询胶囊确定性重算（0 LLM 耗时）",
-            }
-          : t,
-      ),
+    try {
+      const res = await executeContractDirect(nextContract, sessionId);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId
+            ? {
+                ...t,
+                source: "governed",
+                contract: nextContract,
+                compiled: res.compiled,
+                columns: res.columns,
+                rows: res.rows,
+                snapshot_hash: res.snapshot_hash,
+                error_detail: null,
+                summary: "已通过可编辑查询胶囊确定性重算（0 LLM 耗时）",
+              }
+            : t,
+        ),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "胶囊重算失败";
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId ? { ...t, source: "error", summary: msg } : t,
+        ),
+      );
+    }
+  };
+
+  const handleDrill = async (turn: TurnItem, mode: "filter" | "breakdown", val: string) => {
+    const curDim = turn.contract?.dimensions[0];
+    const dims = primaryDataset?.dimensions || [];
+    if (!turn.contract || !curDim) {
+      await runQuestion(
+        mode === "filter" ? `只看${val}` : `只看${val}，进一步拆解子维度`,
+      );
+      return;
+    }
+
+    const curDimMeta = dims.find((d) => d.name === curDim);
+    const curDimLabel = curDimMeta?.aliases[0] || curDim;
+    const nextDimMeta =
+      mode === "breakdown"
+        ? dims.find((d) => d.name !== curDim && d.type === "string") ||
+          dims.find((d) => d.name !== curDim)
+        : curDimMeta;
+
+    const nextDims = nextDimMeta ? [nextDimMeta.name] : [];
+    const nextFilters = [
+      ...turn.contract.filters.filter((f) => f.field !== curDim),
+      { field: curDim, op: "eq", value: val },
+    ];
+    const nextOrder = turn.contract.order_by.filter(
+      (o) => turn.contract!.metrics.includes(o.field) || nextDims.includes(o.field),
     );
+    const nextContract: QueryContract = {
+      ...turn.contract,
+      dimensions: nextDims,
+      time_grain:
+        nextDimMeta && (nextDimMeta.type === "date" || nextDimMeta.type === "datetime")
+          ? turn.contract.time_grain || "month"
+          : null,
+      filters: nextFilters,
+      order_by: nextOrder,
+    };
+
+    const nextDimLabel = nextDimMeta ? nextDimMeta.aliases[0] || nextDimMeta.name : "明细";
+    const drillQuestion =
+      mode === "filter"
+        ? `只看${curDimLabel}「${val}」`
+        : `拆解${curDimLabel}「${val}」的各${nextDimLabel}明细`;
+    const id = `t-drill-${Date.now()}`;
+
+    setTurns((prev) => [
+      ...prev,
+      {
+        id,
+        question: drillQuestion,
+        loading: true,
+        steps: ["免 LLM 确定性下钻执行中…"],
+        source: "governed",
+        summary: "",
+        contract: nextContract,
+        compiled: null,
+        columns: [],
+        rows: [],
+        snapshot_hash: "",
+        doc_citations: [],
+        clarification: null,
+        error_detail: null,
+      },
+    ]);
+
+    try {
+      const res = await executeContractDirect(nextContract, sessionId);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                loading: false,
+                source: "governed",
+                contract: nextContract,
+                compiled: res.compiled,
+                columns: res.columns,
+                rows: res.rows,
+                snapshot_hash: res.snapshot_hash,
+                summary:
+                  mode === "filter"
+                    ? `已下钻聚焦 ${curDimLabel}=${val}（免 LLM 秒级直出）`
+                    : `已将 ${curDimLabel}=${val} 按「${nextDimLabel}」子维度拆解（免 LLM 秒级直出）`,
+              }
+            : t,
+        ),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "下钻执行失败";
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, loading: false, source: "error", summary: msg } : t,
+        ),
+      );
+    }
   };
 
   const activeDrawerTurn = turns.find((t) => t.id === drawerTurnId) || null;
@@ -211,7 +330,10 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-title">Noema</span>
-          <span className="brand-sub">格物问数 · {domain?.domain || "loading"}</span>
+          <span className="brand-sub">
+            格物问数 · {domain?.domain || "loading"}
+            {modelsState.datasource ? ` · ${modelsState.datasource}` : ""}
+          </span>
         </div>
 
         <nav className="nav-tabs">
@@ -319,9 +441,9 @@ export function App() {
                     )}
                     <button
                       className={`badge ${turn.source}`}
-                      onClick={() => turn.compiled && setDrawerTurnId(turn.id)}
+                      onClick={() => (turn.compiled || turn.error_detail) && setDrawerTurnId(turn.id)}
                     >
-                      <ShieldCheck size={13} />
+                      {turn.source === "error" ? <AlertTriangle size={13} /> : <ShieldCheck size={13} />}
                       {turn.source === "trusted_asset"
                         ? "认证资产 · 证据"
                         : turn.source === "governed"
@@ -330,7 +452,7 @@ export function App() {
                             ? "探索 SQL · 证据"
                             : turn.source === "clarify"
                               ? "待澄清"
-                              : "已拦截"}
+                              : errorBadgeText(turn.error_detail)}
                     </button>
                   </div>
                 )}
@@ -370,10 +492,54 @@ export function App() {
                 />
               )}
 
-              {!turn.loading && turn.summary && (
-                <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
-                  {turn.summary}
+              {!turn.loading && turn.source === "error" ? (
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    background: "var(--accent-soft)",
+                    borderLeft: "3px solid var(--accent)",
+                    marginBottom: 8,
+                    fontSize: 13,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, color: "var(--text)" }}>{turn.summary}</div>
+                  {turn.error_detail?.hint && (
+                    <div style={{ color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
+                      建议：{turn.error_detail.hint}
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      marginTop: 10,
+                    }}
+                  >
+                    {turn.error_detail && (
+                      <>
+                        <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          Trace: {turn.error_detail.trace_id}
+                        </span>
+                        <button className="icon-btn" onClick={() => setDrawerTurnId(turn.id)}>
+                          查看完整诊断
+                        </button>
+                      </>
+                    )}
+                    <button className="icon-btn" onClick={() => runQuestion(turn.question)}>
+                      <RotateCcw size={12} /> 重试提问
+                    </button>
+                  </div>
                 </div>
+              ) : (
+                !turn.loading &&
+                turn.summary && (
+                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
+                    {turn.summary}
+                  </div>
+                )
               )}
 
               {!turn.loading && turn.columns.length > 0 && (
@@ -381,18 +547,7 @@ export function App() {
                   columns={turn.columns}
                   rows={turn.rows}
                   dark={dark}
-                  onDrill={(mode, val) => {
-                    if (mode === "filter") {
-                      runQuestion(`只看${val}`);
-                    } else {
-                      const curDim = turn.contract?.dimensions[0];
-                      const nextDim =
-                        primaryDataset?.dimensions.find(
-                          (d) => d.name !== curDim && d.type === "string",
-                        )?.aliases[0] || "渠道";
-                      runQuestion(`只看${val}，改按${nextDim}拆解`);
-                    }
-                  }}
+                  onDrill={(mode, val) => handleDrill(turn, mode, val)}
                 />
               )}
             </article>

@@ -7,6 +7,7 @@ from typing import Literal
 
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
+from noema.agent.diagnostics import TraceRecorder
 from noema.agent.orchestrator import NoemaOrchestrator
 from noema.core.doc_search import MarkdownDocIndex
 from noema.core.executor import ReadOnlyExecutor
@@ -27,6 +28,8 @@ class RuntimeHolder:
     llm_mode: Literal["llm", "demo"] = "demo"
     available_models: list[str] = field(default_factory=list)
     active_model: str = "RuleBasedDemoLlm"
+    trace_recorder: TraceRecorder = field(default_factory=TraceRecorder)
+    datasource_label: str = "sqlite · demo_sales.db"
 
     def append_golden_example(self, example: GoldenExample) -> None:
         """Persist a promoted golden example and refresh the in-memory knowledge store."""

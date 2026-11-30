@@ -5,7 +5,7 @@ datasets:
   - name: sales_order
     datasource: demo_db
     table: dws_sales_order
-    description: "订单明细汇总表"
+    description: "订单明细汇总表（示例数据覆盖时间范围 2026-01-10 至 2026-04-08）"
     default_time_field: order_date
     dimensions:
       - name: region

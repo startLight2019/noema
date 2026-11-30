@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import create_engine, inspect, text
@@ -52,7 +53,13 @@ class SqlAlchemyDatasourceAdapter(DatasourceAdapter):
             self._apply_session_guards(conn)
             result = conn.execute(text(sql))
             columns = list(result.keys())
-            rows = [dict(zip(columns, row, strict=True)) for row in result.fetchall()]
+            rows = [
+                {
+                    col: float(val) if isinstance(val, Decimal) else val
+                    for col, val in zip(columns, row, strict=True)
+                }
+                for row in result.fetchall()
+            ]
             return columns, rows
 
     def list_tables(self, schema: str | None = None) -> list[str]:

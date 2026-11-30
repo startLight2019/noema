@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Literal
 
 import httpx
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
-from noema.agent.llm import LlmClient
+from noema.agent.llm import LlmClient, LlmGatewayError
 from noema.agent.prompts import build_planner_prompts
 from noema.agent.schemas import AgUiEvent, TurnProposal, TurnResult
+from noema.agent.turn_builders import (
+    build_clarify_turn,
+    build_error_turn,
+    build_execution_turn,
+)
 from noema.core.errors import ContractValidationError, PermissionDeniedError, UnsafeSqlError
 from noema.core.executor import (
     QueryExecutionResult,
@@ -43,6 +50,9 @@ class NoemaOrchestrator:
 
     def get_state(self, session_id: str) -> SessionQueryState:
         return self.sessions.get(session_id) or SessionQueryState(session_id=session_id)
+
+    def _model_name(self) -> str:
+        return str(getattr(self.llm, "model", type(self.llm).__name__))
 
     def _run_proposal(
         self,
@@ -85,6 +95,7 @@ class NoemaOrchestrator:
     ) -> TurnResult:
         """Execute one conversation turn with deterministic guards and bounded recovery."""
         prev = self.get_state(session_id)
+        model_name = self._model_name()
         events: list[AgUiEvent] = [
             AgUiEvent(type="RUN_STARTED", payload={"session_id": session_id, "question": question})
         ]
@@ -94,155 +105,133 @@ class NoemaOrchestrator:
             events.append(AgUiEvent(type="STEP_STARTED", payload={"step": "trusted_asset"}))
             try:
                 execution = execute_governed_query(asset.contract, domain, user_context, adapter)
-            except PermissionDeniedError as exc:
-                events.append(AgUiEvent(type="RUN_ERROR", payload={"error": str(exc)}))
-                return TurnResult(
+            except (PermissionDeniedError, SQLAlchemyError, sqlite3.Error, OSError, RuntimeError) as exc:
+                return build_error_turn(
                     session_id=session_id,
-                    status="denied",
-                    source="error",
                     state=prev,
-                    events=tuple(events),
-                    summary=str(exc),
+                    events=events,
+                    exc=exc,
+                    stage="trusted_asset",
+                    model=model_name,
+                    dialect=adapter.dialect,
                     attempts=0,
                 )
-            next_state = SessionQueryState(
+            next_state, res = build_execution_turn(
                 session_id=session_id,
-                turn_count=prev.turn_count + 1,
-                last_question=question,
-                last_track="governed",
-                last_contract=asset.contract,
-                last_snapshot_hash=execution.snapshot_hash,
-            )
-            self.sessions[session_id] = next_state
-            events.extend([
-                AgUiEvent(type="STEP_FINISHED", payload={"step": "trusted_asset"}),
-                AgUiEvent(type="STATE_SNAPSHOT", payload=next_state.model_dump(mode="json")),
-                AgUiEvent(
-                    type="CUSTOM",
-                    payload={
-                        "name": "evidence",
-                        "source": "trusted_asset",
-                        "sql": execution.compiled.sql,
-                        "snapshot_hash": execution.snapshot_hash,
-                    },
-                ),
-                AgUiEvent(type="TEXT_MESSAGE_CONTENT", payload={"delta": asset.title}),
-                AgUiEvent(type="RUN_FINISHED", payload={"session_id": session_id}),
-            ])
-            return TurnResult(
-                session_id=session_id,
-                status="completed",
-                source="trusted_asset",
+                prev=prev,
+                question=question,
                 execution=execution,
-                state=next_state,
-                events=tuple(events),
+                contract=asset.contract,
+                source="trusted_asset",
                 summary=asset.title,
+                events=events,
                 attempts=0,
             )
+            self.sessions[session_id] = next_state
+            return res
 
         error_feedback: str | None = None
+        attempt_errors: list[str] = []
+        last_validation_exc: Exception | None = None
         for attempt in range(1, self.max_retries + 2):
             events.append(AgUiEvent(type="STEP_STARTED", payload={"step": "plan", "attempt": attempt}))
             sys_p, usr_p = build_planner_prompts(question, domain, prev, self.knowledge, error_feedback)
+            stage = "llm_plan"
             try:
                 raw = self.llm.complete_json(sys_p, usr_p)
+                stage = "contract_validate"
                 proposal = TurnProposal.model_validate(raw)
+                stage = "db_execute"
                 execution, clarification, new_contract = self._run_proposal(
                     proposal, prev, domain, user_context, adapter
                 )
-            except (PermissionDeniedError, httpx.HTTPError, RuntimeError) as exc:
-                events.append(AgUiEvent(type="RUN_ERROR", payload={"error": str(exc)}))
-                status_val: Literal["denied", "failed"] = (
-                    "denied" if isinstance(exc, PermissionDeniedError) else "failed"
-                )
-                return TurnResult(
-                    session_id=session_id,
-                    status=status_val,
-                    source="error",
-                    state=prev,
-                    events=tuple(events),
-                    summary=str(exc),
-                    attempts=attempt,
-                )
             except (ContractValidationError, UnsafeSqlError, ValidationError, ValueError) as exc:
                 error_feedback = str(exc)
+                last_validation_exc = exc
+                attempt_errors.append(f"第{attempt}次: {exc}")
                 events.append(
                     AgUiEvent(type="STEP_FINISHED", payload={"step": "plan", "error": error_feedback})
                 )
                 continue
+            except LlmGatewayError as exc:
+                if exc.category == "llm_parse_error":
+                    error_feedback = exc.raw_error
+                    last_validation_exc = exc
+                    attempt_errors.append(f"第{attempt}次: {exc.raw_error}")
+                    events.append(
+                        AgUiEvent(type="STEP_FINISHED", payload={"step": "plan", "error": error_feedback})
+                    )
+                    continue
+                return build_error_turn(
+                    session_id=session_id,
+                    state=prev,
+                    events=events,
+                    exc=exc,
+                    stage=stage,
+                    model=model_name,
+                    dialect=adapter.dialect,
+                    attempts=attempt,
+                    attempt_errors=attempt_errors,
+                )
+            except (
+                PermissionDeniedError,
+                httpx.HTTPError,
+                OSError,
+                SQLAlchemyError,
+                sqlite3.Error,
+                RuntimeError,
+            ) as exc:
+                return build_error_turn(
+                    session_id=session_id,
+                    state=prev,
+                    events=events,
+                    exc=exc,
+                    stage=stage,
+                    model=model_name,
+                    dialect=adapter.dialect,
+                    attempts=attempt,
+                    attempt_errors=attempt_errors,
+                )
 
             if clarification is not None:
-                next_state = prev.model_copy(
-                    update={"last_question": question, "pending_clarification": clarification}
-                )
-                self.sessions[session_id] = next_state
-                events.extend([
-                    AgUiEvent(type="STEP_FINISHED", payload={"step": "clarify"}),
-                    AgUiEvent(
-                        type="CUSTOM",
-                        payload={"name": "clarification", **clarification.model_dump(mode="json")},
-                    ),
-                    AgUiEvent(type="RUN_FINISHED", payload={"session_id": session_id}),
-                ])
-                return TurnResult(
+                next_state, res = build_clarify_turn(
                     session_id=session_id,
-                    status="clarify",
-                    source="clarify",
+                    prev=prev,
+                    question=question,
                     clarification=clarification,
-                    state=next_state,
-                    events=tuple(events),
-                    summary=clarification.question,
+                    events=events,
                     attempts=attempt,
                 )
+                self.sessions[session_id] = next_state
+                return res
 
             assert execution is not None
-            next_state = SessionQueryState(
-                session_id=session_id,
-                turn_count=prev.turn_count + 1,
-                last_question=question,
-                last_track=execution.compiled.track,
-                last_contract=new_contract if new_contract is not None else prev.last_contract,
-                last_snapshot_hash=execution.snapshot_hash,
-                pending_clarification=None,
-            )
-            self.sessions[session_id] = next_state
             source: Literal["governed", "exploratory"] = (
                 "governed" if execution.compiled.track == "governed" else "exploratory"
             )
             summary = proposal.explanation or f"Returned {execution.row_count} rows."
-            events.extend([
-                AgUiEvent(type="STEP_FINISHED", payload={"step": source}),
-                AgUiEvent(type="STATE_SNAPSHOT", payload=next_state.model_dump(mode="json")),
-                AgUiEvent(
-                    type="CUSTOM",
-                    payload={
-                        "name": "evidence",
-                        "source": source,
-                        "sql": execution.compiled.sql,
-                        "snapshot_hash": execution.snapshot_hash,
-                    },
-                ),
-                AgUiEvent(type="TEXT_MESSAGE_CONTENT", payload={"delta": summary}),
-                AgUiEvent(type="RUN_FINISHED", payload={"session_id": session_id}),
-            ])
-            return TurnResult(
+            next_state, res = build_execution_turn(
                 session_id=session_id,
-                status="completed",
-                source=source,
+                prev=prev,
+                question=question,
                 execution=execution,
-                state=next_state,
-                events=tuple(events),
+                contract=new_contract,
+                source=source,
                 summary=summary,
+                events=events,
                 attempts=attempt,
             )
+            self.sessions[session_id] = next_state
+            return res
 
-        events.append(AgUiEvent(type="RUN_ERROR", payload={"error": error_feedback or "Max retries exceeded"}))
-        return TurnResult(
+        return build_error_turn(
             session_id=session_id,
-            status="failed",
-            source="error",
             state=prev,
-            events=tuple(events),
-            summary=error_feedback or "Max retries exceeded.",
+            events=events,
+            exc=last_validation_exc or ContractValidationError(error_feedback or "Max retries exceeded"),
+            stage="plan_retry_exhausted",
+            model=model_name,
+            dialect=adapter.dialect,
             attempts=self.max_retries + 1,
+            attempt_errors=attempt_errors,
         )

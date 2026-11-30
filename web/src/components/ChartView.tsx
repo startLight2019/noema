@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 
 interface Props {
@@ -8,19 +8,54 @@ interface Props {
   onDrill?: (mode: "filter" | "breakdown", labelValue: string) => void;
 }
 
+function isFiniteNum(val: unknown): boolean {
+  if (val === null || val === undefined || val === "" || typeof val === "boolean") {
+    return false;
+  }
+  return Number.isFinite(Number(val));
+}
+
 export function ChartView({ columns, rows, dark, onDrill }: Props) {
   const [mode, setMode] = useState<"bar" | "line" | "table">("bar");
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
+  const onDrillRef = useRef(onDrill);
+  onDrillRef.current = onDrill;
 
   const labelCol = columns[0];
-  const numericCols = columns.filter((col, idx) => {
-    if (idx === 0) return false;
-    return rows.some((r) => typeof r[col] === "number" || !Number.isNaN(Number(r[col])));
-  });
+  const numericCols = useMemo(
+    () =>
+      columns.filter((col, idx) => {
+        if (idx === 0) return false;
+        return rows.some((r) => isFiniteNum(r[col]));
+      }),
+    [columns, rows],
+  );
+
+  const allNullOrEmpty =
+    rows.length === 0 ||
+    (rows.length === 1 &&
+      columns.every((col) => rows[0][col] === null || rows[0][col] === undefined || rows[0][col] === ""));
+
+  const isScalarKpi =
+    !allNullOrEmpty &&
+    rows.length === 1 &&
+    numericCols.length === 0 &&
+    columns.some((col) => isFiniteNum(rows[0][col]));
 
   useEffect(() => {
-    if (mode === "table" || !chartRef.current || !labelCol || numericCols.length === 0 || rows.length === 0) {
+    setSelectedLabel(null);
+  }, [columns, rows]);
+
+  useEffect(() => {
+    if (
+      mode === "table" ||
+      allNullOrEmpty ||
+      isScalarKpi ||
+      !chartRef.current ||
+      !labelCol ||
+      numericCols.length === 0
+    ) {
       return;
     }
     const instance = echarts.init(chartRef.current);
@@ -52,11 +87,13 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
         type: mode,
         smooth: mode === "line",
         barMaxWidth: 38,
+        symbolSize: 8,
+        cursor: onDrillRef.current ? "pointer" : "default",
         itemStyle: {
           color: idx === 0 ? accent : secondary,
           borderRadius: mode === "bar" ? [5, 5, 0, 0] : 0,
         },
-        data: rows.map((r) => Number(r[col] ?? 0)),
+        data: rows.map((r) => (isFiniteNum(r[col]) ? Number(r[col]) : 0)),
       })),
     });
 
@@ -72,15 +109,93 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
       window.removeEventListener("resize", onResize);
       instance.dispose();
     };
-  }, [columns, rows, mode, dark, labelCol, numericCols]);
+  }, [columns, rows, mode, dark, labelCol, numericCols, allNullOrEmpty, isScalarKpi]);
+
+  if (allNullOrEmpty) {
+    return (
+      <div
+        style={{
+          padding: "16px 18px",
+          borderRadius: 12,
+          border: "1px dashed var(--border)",
+          background: "var(--surface-subtle)",
+          fontSize: 13,
+          color: "var(--text-muted)",
+        }}
+      >
+        当前筛选或时间范围内暂无匹配数据，可在上方胶囊中移除筛选条件 / 时间范围，或换个时间区间重试。
+      </div>
+    );
+  }
+
+  if (isScalarKpi) {
+    const row = rows[0];
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+        {columns.map((col) => {
+          const rawVal = row[col];
+          const display = isFiniteNum(rawVal)
+            ? Number(rawVal).toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+            : String(rawVal ?? "—");
+          return (
+            <div
+              key={col}
+              style={{
+                padding: "14px 16px",
+                borderRadius: 12,
+                border: "1px solid var(--border)",
+                background: "var(--surface-subtle)",
+              }}
+            >
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{col}</div>
+              <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
+                {display}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 8,
+        }}
+      >
         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
           {selectedLabel && onDrill ? (
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>已选中 <strong style={{ color: "var(--text)" }}>{selectedLabel}</strong>：</span>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 6,
+                padding: "4px 8px",
+                borderRadius: 8,
+                background: "var(--accent-soft)",
+              }}
+            >
+              <span>
+                已选中 <strong style={{ color: "var(--text)" }}>{selectedLabel}</strong>：
+              </span>
+              <button
+                className="icon-btn"
+                style={{ borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 }}
+                onClick={() => {
+                  onDrill("breakdown", selectedLabel);
+                  setSelectedLabel(null);
+                }}
+              >
+                拆解 {selectedLabel} 子维度
+              </button>
               <button
                 className="icon-btn"
                 onClick={() => {
@@ -90,22 +205,13 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
               >
                 只看 {selectedLabel}
               </button>
-              <button
-                className="icon-btn"
-                onClick={() => {
-                  onDrill("breakdown", selectedLabel);
-                  setSelectedLabel(null);
-                }}
-              >
-                拆解 {selectedLabel} 子维度
-              </button>
-              <button className="pill-remove" onClick={() => setSelectedLabel(null)}>
+              <button className="pill-remove" title="取消选中" onClick={() => setSelectedLabel(null)}>
                 ×
               </button>
             </div>
-          ) : (
-            onDrill && mode !== "table" ? <span>点击图表柱子/数据点可下钻追问</span> : null
-          )}
+          ) : onDrill && numericCols.length > 0 ? (
+            <span>点击图表柱子 / 数据点或表格首列可免 LLM 秒级下钻</span>
+          ) : null}
         </div>
 
         <div style={{ display: "flex", gap: 6 }}>
@@ -125,7 +231,7 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
         </div>
       </div>
 
-      {mode !== "table" && numericCols.length > 0 && rows.length > 0 ? (
+      {mode !== "table" && numericCols.length > 0 ? (
         <div ref={chartRef} style={{ width: "100%", height: 240 }} />
       ) : (
         <div style={{ overflowX: "auto" }}>
@@ -140,11 +246,32 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
             <tbody>
               {rows.map((row, idx) => (
                 <tr key={idx}>
-                  {columns.map((col) => (
-                    <td key={col} className={typeof row[col] === "number" ? "mono" : undefined}>
-                      {String(row[col] ?? "")}
-                    </td>
-                  ))}
+                  {columns.map((col, colIdx) => {
+                    const val = row[col];
+                    const canSelect = colIdx === 0 && onDrill && numericCols.length > 0 && val !== null;
+                    return (
+                      <td key={col} className={typeof val === "number" ? "mono" : undefined}>
+                        {canSelect ? (
+                          <button
+                            className="icon-btn"
+                            style={{
+                              padding: "2px 8px",
+                              borderColor:
+                                selectedLabel === String(val) ? "var(--accent)" : "transparent",
+                              color: selectedLabel === String(val) ? "var(--accent)" : "var(--text)",
+                              fontWeight: 600,
+                            }}
+                            onClick={() => setSelectedLabel(String(val))}
+                            title="点击选中并下钻"
+                          >
+                            {String(val ?? "")}
+                          </button>
+                        ) : (
+                          String(val ?? "")
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

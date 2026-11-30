@@ -42,15 +42,44 @@ export interface OrderClause {
   direction: "asc" | "desc";
 }
 
+export interface TimeRange {
+  start: string;
+  end: string;
+  field?: string | null;
+}
+
 export interface QueryContract {
   track?: "governed";
   dataset: string;
   metrics: string[];
   dimensions: string[];
+  time_range?: TimeRange | null;
   time_grain?: "day" | "week" | "month" | "quarter" | "year" | null;
   filters: FilterClause[];
   order_by: OrderClause[];
   limit: number;
+}
+
+export type ErrorCategory =
+  | "permission_denied"
+  | "network_error"
+  | "llm_http_error"
+  | "validation_error"
+  | "db_error"
+  | "unknown_error";
+
+export interface ErrorDetail {
+  trace_id: string;
+  category: ErrorCategory;
+  stage: string;
+  model: string;
+  dialect: string;
+  attempts: number;
+  summary: string;
+  raw_error: string;
+  hint: string;
+  attempt_errors: string[];
+  timestamp: string;
 }
 
 export interface CompiledMeta {
@@ -132,6 +161,7 @@ export interface TurnItem {
   snapshot_hash: string;
   doc_citations: DocCitation[];
   clarification: ClarificationPayload | null;
+  error_detail?: ErrorDetail | null;
 }
 
 export interface BoardCardLive {

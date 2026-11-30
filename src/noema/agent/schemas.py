@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from noema.agent.diagnostics import ErrorDetail
 from noema.core.executor import QueryExecutionResult
 from noema.core.models import FrozenModel, QueryContract
 from noema.core.state import ClarificationRequest, ContractPatch, SessionQueryState
@@ -39,3 +40,4 @@ class TurnResult(FrozenModel):
     events: tuple[AgUiEvent, ...] = ()
     summary: str = ""
     attempts: int = 0
+    error_detail: ErrorDetail | None = None

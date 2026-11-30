@@ -1,16 +1,43 @@
-"""OpenAI-compatible Chat Completions client with structured JSON extraction."""
+"""OpenAI-compatible Chat Completions client with transient retry and diagnostics."""
 
 from __future__ import annotations
 
 import ipaddress
 import json
 import re
-from typing import Any, Protocol
+import time
+from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
 import httpx
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+_TRANSIENT_STATUS = frozenset({429, 502, 503, 504})
+
+
+class LlmGatewayError(RuntimeError):
+    """Structured error carrying HTTP/network failure metadata for UI diagnostics."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        category: Literal["network_error", "llm_http_error", "llm_parse_error"],
+        model: str,
+        endpoint: str,
+        status_code: int | None = None,
+        attempts: int = 1,
+        raw_error: str = "",
+        hint: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.category = category
+        self.model = model
+        self.endpoint = endpoint
+        self.status_code = status_code
+        self.attempts = attempts
+        self.raw_error = raw_error or message
+        self.hint = hint
 
 
 def _should_trust_env(url: str) -> bool:
@@ -23,6 +50,11 @@ def _should_trust_env(url: str) -> bool:
         return not (ip.is_private or ip.is_loopback or ip.is_link_local)
     except ValueError:
         return True
+
+
+def _safe_endpoint_label(url: str) -> str:
+    parsed = urlparse(url)
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
 
 class LlmClient(Protocol):
@@ -57,12 +89,16 @@ class OpenAICompatibleClient:
         model: str,
         timeout_seconds: float = 90.0,
         temperature: float = 0.0,
+        max_transport_retries: int = 2,
+        retry_backoff_seconds: float = 0.5,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.temperature = temperature
+        self.max_transport_retries = max_transport_retries
+        self.retry_backoff_seconds = retry_backoff_seconds
 
     def switch_model(self, model_name: str) -> None:
         """Switch active model identifier at runtime."""
@@ -93,6 +129,54 @@ class OpenAICompatibleClient:
         ) as client:
             return client.post(url, headers=headers, json=payload)
 
+    def _request_with_retry(
+        self,
+        url: str,
+        headers: dict[str, str],
+        system_prompt: str,
+        user_prompt: str,
+    ) -> httpx.Response:
+        endpoint = _safe_endpoint_label(url)
+        total_attempts = max(1, self.max_transport_retries + 1)
+        last_exc: Exception | None = None
+        last_resp: httpx.Response | None = None
+
+        for attempt in range(1, total_attempts + 1):
+            try:
+                resp = self._post_completion(
+                    url, headers, system_prompt, user_prompt, use_json_format=True
+                )
+                if resp.status_code == 400:
+                    resp = self._post_completion(
+                        url, headers, system_prompt, user_prompt, use_json_format=False
+                    )
+                if resp.status_code in _TRANSIENT_STATUS and attempt < total_attempts:
+                    last_resp = resp
+                    time.sleep(self.retry_backoff_seconds * attempt)
+                    continue
+                return resp
+            except (httpx.TransportError, OSError) as exc:
+                last_exc = exc
+                if attempt < total_attempts:
+                    time.sleep(self.retry_backoff_seconds * attempt)
+                    continue
+                raise LlmGatewayError(
+                    f"模型网关连接失败（{endpoint}，模型 {self.model}）：{exc}",
+                    category="network_error",
+                    model=self.model,
+                    endpoint=endpoint,
+                    attempts=attempt,
+                    raw_error=f"{type(exc).__name__}: {exc}",
+                    hint=(
+                        "网关连接被重置或超时（如 Errno 54 / ReadError）。"
+                        "请检查网关连通性、内网代理设置、或切换顶栏模型后重试。"
+                    ),
+                ) from exc
+
+        assert last_resp is not None or last_exc is not None
+        assert last_resp is not None
+        return last_resp
+
     def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
         """Call /chat/completions and parse a JSON object payload."""
         url = (
@@ -100,18 +184,39 @@ class OpenAICompatibleClient:
             if self.base_url.endswith("/chat/completions")
             else f"{self.base_url}/chat/completions"
         )
-        headers = {"Content-Type": "application/json"}
+        endpoint = _safe_endpoint_label(url)
+        headers = {"Content-Type": "application/json", "Connection": "close"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        resp = self._post_completion(
-            url, headers, system_prompt, user_prompt, use_json_format=True
-        )
-        if resp.status_code == 400:
-            resp = self._post_completion(
-                url, headers, system_prompt, user_prompt, use_json_format=False
+        resp = self._request_with_retry(url, headers, system_prompt, user_prompt)
+        if resp.status_code >= 400:
+            snippet = resp.text[:300].strip()
+            raise LlmGatewayError(
+                f"模型网关 HTTP {resp.status_code}（{endpoint}）：{snippet or resp.reason_phrase}",
+                category="llm_http_error",
+                model=self.model,
+                endpoint=endpoint,
+                status_code=resp.status_code,
+                attempts=1,
+                raw_error=f"HTTP {resp.status_code}: {snippet}",
+                hint=(
+                    "请检查 NOEMA_LLM_API_KEY、模型名称（如 DeepSeek-V4.1-Flash / GLM-5.3-Flash）"
+                    "及网关配额限制。"
+                ),
             )
-        resp.raise_for_status()
-        data = resp.json()
-        content = data["choices"][0]["message"]["content"]
-        return _extract_json_object(str(content))
+        try:
+            data = resp.json()
+            content = data["choices"][0]["message"]["content"]
+            return _extract_json_object(str(content))
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise LlmGatewayError(
+                f"模型返回非预期结构或无效 JSON：{exc}",
+                category="llm_parse_error",
+                model=self.model,
+                endpoint=endpoint,
+                status_code=resp.status_code,
+                attempts=1,
+                raw_error=f"{type(exc).__name__}: {exc}",
+                hint="模型输出未遵循 TurnProposal JSON 协议，可点击「重试提问」或切换模型。",
+            ) from exc
