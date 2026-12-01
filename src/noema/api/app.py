@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
+from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
@@ -19,14 +20,16 @@ from noema.agent.orchestrator import NoemaOrchestrator
 from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
+from noema.api.routes_policies import build_policies_router
 from noema.api.routes_pulse_board import build_pulse_board_router
+from noema.api.routes_studio import build_studio_router
 from noema.api.runtime import RuntimeHolder
 from noema.api.streaming import stream_turn
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.executor import ReadOnlyExecutor, execute_governed_query
-from noema.core.models import QueryContract, SemanticDomain, UserContext
+from noema.core.models import QueryContract, SemanticDomain
 from noema.core.state import SessionQueryState
 
 
@@ -35,19 +38,6 @@ class StreamQueryRequest(BaseModel):
 
     session_id: str = Field(default="default", min_length=1)
     question: str = Field(min_length=1)
-
-
-class _DefaultDevAuthProvider(AuthProvider):
-    def authenticate(self, headers: object) -> UserContext:
-        user_id = "dev_user"
-        if hasattr(headers, "get"):
-            user_id = str(headers.get("x-user-id") or "dev_user")
-        return UserContext(
-            user_id=user_id,
-            roles=("ADMIN",),
-            allowed_datasets=None,
-            allow_exploratory_sql=True,
-        )
 
 
 def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
@@ -79,12 +69,14 @@ def create_app(
     active_model: str = "RuleBasedDemoLlm",
     trace_recorder: TraceRecorder | None = None,
     datasource_label: str = "sqlite · demo_sales.db",
+    role_store: SqliteRoleAuthStore | None = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.4.0")
-    resolver = auth_provider or _DefaultDevAuthProvider()
     gov_store = store or SqliteGovernanceStore(":memory:")
     b_store = board_store or SqliteBoardStore(":memory:")
+    r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
+    resolver = auth_provider or DynamicRoleAuthProvider(r_store)
     holder = RuntimeHolder(
         orchestrator=orchestrator,
         domain=domain,
@@ -97,6 +89,7 @@ def create_app(
         active_model=active_model,
         trace_recorder=trace_recorder or TraceRecorder(),
         datasource_label=datasource_label,
+        role_store=r_store,
     )
     app.state.holder = holder
 
@@ -201,5 +194,7 @@ def create_app(
     app.include_router(build_analysis_router(holder, resolver))
     app.include_router(build_pulse_board_router(holder, resolver))
     app.include_router(build_a2a_router(holder, resolver))
+    app.include_router(build_studio_router(holder))
+    app.include_router(build_policies_router(holder))
     _mount_web_dist(app, web_dist_dir)
     return app

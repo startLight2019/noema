@@ -237,3 +237,67 @@ export interface FeedbackItem {
   status: "pending" | "approved" | "dismissed";
   created_at: string;
 }
+
+
+export interface StudioColumnMeta {
+  name: string;
+  data_type: string;
+  comment?: string;
+  primary_key?: boolean;
+}
+
+export interface StudioTableMeta {
+  name: string;
+  comment: string;
+  column_count: number;
+  columns: StudioColumnMeta[];
+}
+
+export interface SanitizedDocMeta {
+  filename: string;
+  cleaned_text: string;
+  blocked_patterns: string[];
+  stripped_html: boolean;
+  truncated: boolean;
+  had_injection: boolean;
+  warnings: string[];
+}
+
+export interface DraftAuditIssueMeta {
+  severity: "error" | "warning";
+  target: string;
+  message: string;
+}
+
+export interface ModelingDraftResult {
+  yaml_text: string;
+  glossary_md: string;
+  used_llm: boolean;
+  sanitized: SanitizedDocMeta;
+  audit: {
+    passed: boolean;
+    issues: DraftAuditIssueMeta[];
+  };
+}
+
+export interface RowPolicyItem {
+  dataset: string;
+  expression: string;
+}
+
+export interface ColumnMaskItem {
+  dataset: string;
+  column: string;
+  action: "hide" | "mask_phone" | "hash";
+}
+
+export interface RolePolicyItem {
+  role_id: string;
+  display_name: string;
+  description: string;
+  allowed_datasets: string[] | null;
+  allow_exploratory_sql: boolean;
+  row_policies: RowPolicyItem[];
+  column_masks: ColumnMaskItem[];
+  builtin?: boolean;
+}

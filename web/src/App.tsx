@@ -4,8 +4,10 @@ import {
   executeContractDirect,
   fetchDomainMetrics,
   fetchModels,
+  fetchRoles,
   fetchTrustedAssets,
   pinBoardCard,
+  setActiveUserRole,
   streamNaturalQuery,
   switchActiveModel,
   type ModelsState,
@@ -16,7 +18,9 @@ import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
+import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
+import { StudioView } from "./components/StudioView";
 import { WhyPanel } from "./components/WhyPanel";
 import type {
   ClarificationPayload,
@@ -25,6 +29,7 @@ import type {
   ErrorDetail,
   ProgressStep,
   QueryContract,
+  RolePolicyItem,
   SemanticDomainMeta,
   TrustedAssetItem,
   TurnItem,
@@ -113,11 +118,15 @@ function settle(t: TurnItem, failed = false): TurnItem {
 
 export function App() {
   const [dark, setDark] = useState(false);
-  const [tab, setTab] = useState<"ask" | "board" | "why" | "semantic" | "calibration">("ask");
+  const [tab, setTab] = useState<
+    "ask" | "board" | "why" | "studio" | "semantic" | "policies" | "calibration"
+  >("ask");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId] = useState(() => `web-${Math.random().toString(36).slice(2, 8)}`);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [assets, setAssets] = useState<TrustedAssetItem[]>([]);
+  const [roles, setRoles] = useState<RolePolicyItem[]>([]);
+  const [activeRole, setActiveRole] = useState("ADMIN");
   const [modelsState, setModelsState] = useState<ModelsState>({
     mode: "demo",
     active_model: "RuleBasedDemoLlm",
@@ -132,6 +141,12 @@ export function App() {
     fetchDomainMetrics().then(setDomain).catch(() => {});
     fetchTrustedAssets().then(setAssets).catch(() => {});
     fetchModels().then(setModelsState).catch(() => {});
+    fetchRoles().then(setRoles).catch(() => {});
+  };
+
+  const handleRoleSwitch = (roleId: string) => {
+    setActiveRole(roleId);
+    setActiveUserRole(roleId);
   };
 
   useEffect(() => {
@@ -436,10 +451,22 @@ export function App() {
             根因调查
           </button>
           <button
+            className={`nav-tab ${tab === "studio" ? "active" : ""}`}
+            onClick={() => setTab("studio")}
+          >
+            数据接入
+          </button>
+          <button
             className={`nav-tab ${tab === "semantic" ? "active" : ""}`}
             onClick={() => setTab("semantic")}
           >
             语义建模
+          </button>
+          <button
+            className={`nav-tab ${tab === "policies" ? "active" : ""}`}
+            onClick={() => setTab("policies")}
+          >
+            权限中心
           </button>
           <button
             className={`nav-tab ${tab === "calibration" ? "active" : ""}`}
@@ -450,6 +477,20 @@ export function App() {
         </nav>
 
         <div className="topbar-actions">
+          {roles.length > 0 && (
+            <label className="pill" style={{ padding: "4px 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
+              <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
+                视角
+              </span>
+              <select value={activeRole} onChange={(e) => handleRoleSwitch(e.target.value)}>
+                {roles.map((r) => (
+                  <option key={r.role_id} value={r.role_id}>
+                    {r.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
             <label className="pill" style={{ padding: "4px 8px" }}>
               <span style={{ color: "var(--governed)", fontWeight: 600 }}>LLM</span>
@@ -487,7 +528,17 @@ export function App() {
           <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
         )}
         {tab === "why" && <WhyPanel dataset={primaryDataset} />}
+        {tab === "studio" && <StudioView onPublished={loadMeta} />}
         {tab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
+        {tab === "policies" && (
+          <PolicyView
+            dataset={primaryDataset}
+            activeRole={activeRole}
+            onSelectRole={handleRoleSwitch}
+            onRolesChanged={loadMeta}
+            onJumpToAsk={() => setTab("ask")}
+          />
+        )}
         {tab === "calibration" && <CalibrationQueueView />}
 
         {tab === "ask" && turns.length === 0 && (

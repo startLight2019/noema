@@ -2,13 +2,33 @@ import type {
   BoardCardLive,
   DocCitation,
   FeedbackItem,
+  ModelingDraftResult,
   PulseAlertItem,
   PulseRuleItem,
   QueryContract,
+  RolePolicyItem,
   SemanticDomainMeta,
+  StudioTableMeta,
   TrustedAssetItem,
   WhyReport,
 } from "./types";
+
+let activeUserRole = "ADMIN";
+
+export function getActiveUserRole(): string {
+  return activeUserRole;
+}
+
+export function setActiveUserRole(roleId: string): void {
+  activeUserRole = roleId || "ADMIN";
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    "x-user-role": activeUserRole,
+    ...extra,
+  };
+}
 
 export async function fetchDomainMetrics(): Promise<SemanticDomainMeta> {
   const res = await fetch("/api/v1/domain/metrics");
@@ -31,7 +51,7 @@ export async function executeContractDirect(
   rows: Record<string, unknown>[];
   snapshot_hash: string;
 }> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers = authHeaders({ "Content-Type": "application/json" });
   if (sessionId) {
     headers["x-session-id"] = sessionId;
   }
@@ -54,7 +74,7 @@ export async function streamNaturalQuery(
 ): Promise<void> {
   const res = await fetch("/api/v1/query/stream", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ session_id: sessionId, question }),
   });
   if (!res.ok || !res.body) {
@@ -173,7 +193,7 @@ export async function runWhyInvestigation(payload: {
 }): Promise<WhyReport> {
   const res = await fetch("/api/v1/analysis/why", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -187,14 +207,14 @@ export async function searchDocs(query: string): Promise<DocCitation[]> {
 }
 
 export async function fetchBoardCards(): Promise<BoardCardLive[]> {
-  const res = await fetch("/api/v1/board/cards?live=true");
+  const res = await fetch("/api/v1/board/cards?live=true", { headers: authHeaders() });
   return res.ok ? res.json() : [];
 }
 
 export async function pinBoardCard(title: string, contract: QueryContract): Promise<void> {
   const res = await fetch("/api/v1/board/cards", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ title, contract }),
   });
   if (!res.ok) throw new Error("Pin card failed");
@@ -225,9 +245,101 @@ export async function runPulseCheck(payload?: {
 }): Promise<{ alerts: PulseAlertItem[]; notified_count: number }> {
   const res = await fetch("/api/v1/pulse/run", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload ?? {}),
   });
   if (!res.ok) throw new Error("Pulse run failed");
   return res.json();
+}
+
+export async function inspectStudioDatasource(payload?: {
+  url?: string;
+  schema_name?: string;
+}): Promise<{ dialect: string; datasource: string; tables: StudioTableMeta[] }> {
+  const res = await fetch("/api/v1/studio/datasource/inspect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "探测数据源失败");
+  return data;
+}
+
+export async function activateStudioDatasource(payload: {
+  url: string;
+  schema_name?: string;
+}): Promise<{ ok: boolean; dialect: string; datasource: string; table_count: number }> {
+  const res = await fetch("/api/v1/studio/datasource/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "切换数据源失败");
+  return data;
+}
+
+export async function generateModelingDraft(payload: {
+  tables: string[];
+  domain_name: string;
+  datasource_name: string;
+  raw_doc_text: string;
+  doc_filename?: string;
+  datasource_url?: string;
+}): Promise<ModelingDraftResult> {
+  const res = await fetch("/api/v1/studio/modeling/draft", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "生成语义草案失败");
+  return data;
+}
+
+export async function publishModelingDraft(payload: {
+  yaml_text: string;
+  glossary_md: string;
+}): Promise<{ ok: boolean; domain: string; yaml_text: string }> {
+  const res = await fetch("/api/v1/studio/modeling/publish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "发布失败");
+  return data;
+}
+
+export async function fetchActiveGlossary(): Promise<{ domain: string; glossary_md: string }> {
+  const res = await fetch("/api/v1/studio/glossary");
+  if (!res.ok) throw new Error("加载业务词典失败");
+  return res.json();
+}
+
+export async function fetchRoles(): Promise<RolePolicyItem[]> {
+  const res = await fetch("/api/v1/policies/roles");
+  return res.ok ? res.json() : [];
+}
+
+export async function saveRolePolicy(role: RolePolicyItem): Promise<RolePolicyItem> {
+  const res = await fetch(`/api/v1/policies/roles/${encodeURIComponent(role.role_id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(role),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "保存角色失败");
+  return data;
+}
+
+export async function deleteRolePolicy(roleId: string): Promise<void> {
+  const res = await fetch(`/api/v1/policies/roles/${encodeURIComponent(roleId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "删除角色失败");
+  }
 }

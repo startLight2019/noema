@@ -1,0 +1,355 @@
+import { useEffect, useState } from "react";
+import { Plus, Shield, Trash2 } from "lucide-react";
+import { deleteRolePolicy, fetchRoles, saveRolePolicy } from "../api";
+import type { ColumnMaskItem, DatasetMeta, RolePolicyItem, RowPolicyItem } from "../types";
+
+interface Props {
+  dataset: DatasetMeta | undefined;
+  activeRole: string;
+  onSelectRole: (roleId: string) => void;
+  onRolesChanged: () => void;
+  onJumpToAsk: () => void;
+}
+
+export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, onJumpToAsk }: Props) {
+  const [roles, setRoles] = useState<RolePolicyItem[]>([]);
+  const [editing, setEditing] = useState<RolePolicyItem | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = async () => {
+    const list = await fetchRoles();
+    setRoles(list);
+    if (list.length > 0 && !editing) {
+      setEditing(list[0]);
+    }
+  };
+
+  useEffect(() => {
+    load().catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    if (!editing) return;
+    try {
+      const saved = await saveRolePolicy(editing);
+      setNotice(`角色「${saved.display_name}」已保存，内核策略实时生效。`);
+      await load();
+      setEditing(saved);
+      onRolesChanged();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "保存失败");
+    }
+  };
+
+  const handleDelete = async (roleId: string) => {
+    try {
+      await deleteRolePolicy(roleId);
+      setNotice(`已删除角色 ${roleId}`);
+      if (activeRole === roleId) onSelectRole("ADMIN");
+      setEditing(null);
+      await load();
+      onRolesChanged();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "删除失败");
+    }
+  };
+
+  const handleNewRole = () => {
+    const dsName = dataset?.name || "sale_detail";
+    setEditing({
+      role_id: `CUSTOM_${Date.now().toString(36).toUpperCase()}`,
+      display_name: "新建业务角色",
+      description: "自定义数据集与行级权限策略",
+      allowed_datasets: [dsName],
+      allow_exploratory_sql: false,
+      row_policies: [],
+      column_masks: [],
+      builtin: false,
+    });
+  };
+
+  const dsName = dataset?.name || "sale_detail";
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 16 }}>
+      <aside className="turn-card" style={{ marginBottom: 0 }}>
+        <div className="turn-header">
+          <strong style={{ fontSize: 14 }}>权限角色列表</strong>
+          <button className="icon-btn" onClick={handleNewRole}>
+            <Plus size={12} /> 新建
+          </button>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {roles.map((r) => (
+            <button
+              key={r.role_id}
+              className="starter-chip"
+              style={{
+                borderColor: editing?.role_id === r.role_id ? "var(--accent)" : undefined,
+                background: editing?.role_id === r.role_id ? "var(--accent-soft)" : undefined,
+              }}
+              onClick={() => setEditing(r)}
+            >
+              <div style={{ fontWeight: 600, fontSize: 13 }}>{r.display_name}</div>
+              <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                {r.role_id} {activeRole === r.role_id ? "· 当前视角" : ""}
+              </div>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      <section className="turn-card" style={{ marginBottom: 0 }}>
+        {!editing ? (
+          <div style={{ color: "var(--text-muted)", fontSize: 13 }}>请选择左侧角色或点击新建</div>
+        ) : (
+          <>
+            <div className="turn-header">
+              <div>
+                <div className="turn-question">
+                  <Shield size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                  内核四层权限策略：{editing.display_name}
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                  策略由 `sqlglot` AST 与结果脱敏器强制执行，不依赖大模型记忆。
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="icon-btn"
+                  onClick={() => {
+                    onSelectRole(editing.role_id);
+                    onJumpToAsk();
+                  }}
+                >
+                  切此视角体验问数
+                </button>
+                {editing.role_id !== "ADMIN" && (
+                  <button className="icon-btn" onClick={() => handleDelete(editing.role_id)}>
+                    <Trash2 size={12} /> 删除
+                  </button>
+                )}
+                <button className="send-btn" onClick={handleSave}>
+                  保存策略
+                </button>
+              </div>
+            </div>
+
+            {notice && (
+              <div
+                className="sql-block"
+                style={{ marginBottom: 12, borderLeft: "3px solid var(--governed)", color: "var(--governed)" }}
+              >
+                {notice}
+              </div>
+            )}
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
+              <label style={{ fontSize: 12 }}>
+                显示名称
+                <input
+                  value={editing.display_name}
+                  onChange={(e) => setEditing({ ...editing, display_name: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: 4,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                  }}
+                />
+              </label>
+              <label style={{ fontSize: 12 }}>
+                说明
+                <input
+                  value={editing.description}
+                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: 4,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="pills-bar" style={{ justifyContent: "space-between" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={editing.allowed_datasets === null}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      allowed_datasets: e.target.checked ? null : [dsName],
+                    })
+                  }
+                />
+                授权全部数据集（取消勾选可限制仅允许：{dsName}，清空则触发 403 拦截）
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={editing.allow_exploratory_sql}
+                  onChange={(e) => setEditing({ ...editing, allow_exploratory_sql: e.target.checked })}
+                />
+                允许 Track B 探索 SQL
+              </label>
+            </div>
+
+            {editing.allowed_datasets !== null && (
+              <div style={{ marginBottom: 12, fontSize: 12 }}>
+                授权数据集白名单（逗号分隔，留空代表全部禁止）：
+                <input
+                  className="mono"
+                  value={editing.allowed_datasets.join(",")}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      allowed_datasets: e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  style={{
+                    width: "100%",
+                    marginTop: 4,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                  }}
+                />
+              </div>
+            )}
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <strong style={{ fontSize: 13 }}>行级权限（RLS 过滤表达式）</strong>
+                <button
+                  className="icon-btn"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      row_policies: [...editing.row_policies, { dataset: dsName, expression: "1 = 1" }],
+                    })
+                  }
+                >
+                  + 添加行规则
+                </button>
+              </div>
+              {editing.row_policies.map((rp: RowPolicyItem, idx: number) => (
+                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+                  <input
+                    className="mono"
+                    value={rp.dataset}
+                    onChange={(e) => {
+                      const next = editing.row_policies.slice();
+                      next[idx] = { ...rp, dataset: e.target.value };
+                      setEditing({ ...editing, row_policies: next });
+                    }}
+                    style={{ width: 140, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                  />
+                  <input
+                    className="mono"
+                    value={rp.expression}
+                    onChange={(e) => {
+                      const next = editing.row_policies.slice();
+                      next[idx] = { ...rp, expression: e.target.value };
+                      setEditing({ ...editing, row_policies: next });
+                    }}
+                    style={{ flex: 1, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                  />
+                  <button
+                    className="icon-btn"
+                    onClick={() =>
+                      setEditing({
+                        ...editing,
+                        row_policies: editing.row_policies.filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    移除
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <strong style={{ fontSize: 13 }}>列级脱敏规则（Column Masking）</strong>
+                <button
+                  className="icon-btn"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      column_masks: [...editing.column_masks, { dataset: dsName, column: "phone", action: "mask_phone" }],
+                    })
+                  }
+                >
+                  + 添加脱敏列
+                </button>
+              </div>
+              {editing.column_masks.map((cm: ColumnMaskItem, idx: number) => (
+                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+                  <input
+                    className="mono"
+                    value={cm.dataset}
+                    onChange={(e) => {
+                      const next = editing.column_masks.slice();
+                      next[idx] = { ...cm, dataset: e.target.value };
+                      setEditing({ ...editing, column_masks: next });
+                    }}
+                    style={{ width: 130, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                  />
+                  <input
+                    className="mono"
+                    value={cm.column}
+                    onChange={(e) => {
+                      const next = editing.column_masks.slice();
+                      next[idx] = { ...cm, column: e.target.value };
+                      setEditing({ ...editing, column_masks: next });
+                    }}
+                    style={{ flex: 1, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                  />
+                  <select
+                    value={cm.action}
+                    onChange={(e) => {
+                      const next = editing.column_masks.slice();
+                      next[idx] = { ...cm, action: e.target.value as ColumnMaskItem["action"] };
+                      setEditing({ ...editing, column_masks: next });
+                    }}
+                    style={{ padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                  >
+                    <option value="hide">隐藏整列 (hide)</option>
+                    <option value="mask_phone">手机号掩码 (mask_phone)</option>
+                    <option value="hash">哈希脱敏 (hash)</option>
+                  </select>
+                  <button
+                    className="icon-btn"
+                    onClick={() =>
+                      setEditing({
+                        ...editing,
+                        column_masks: editing.column_masks.filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    移除
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

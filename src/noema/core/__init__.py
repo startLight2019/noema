@@ -11,6 +11,13 @@ from noema.core.analytics import (
     export_rows_to_xlsx,
 )
 from noema.core.compiler import assert_read_only_select, compile_exploratory, compile_governed
+from noema.core.doc_sanitizer import (
+    DraftAuditIssue,
+    DraftAuditReport,
+    SanitizedDocResult,
+    sanitize_uploaded_markdown,
+    validate_semantic_draft,
+)
 from noema.core.doc_search import DocChunk, DocSearchResult, MarkdownDocIndex
 from noema.core.errors import (
     ContractValidationError,
@@ -87,6 +94,8 @@ __all__ = [
     "DimensionDef",
     "DocChunk",
     "DocSearchResult",
+    "DraftAuditIssue",
+    "DraftAuditReport",
     "FilterClause",
     "ForeignKeySchema",
     "GoldenExample",
@@ -105,6 +114,7 @@ __all__ = [
     "ReadOnlyExecutor",
     "RelationDef",
     "RowPolicy",
+    "SanitizedDocResult",
     "SemanticDataset",
     "SemanticDomain",
     "SessionQueryState",
@@ -133,5 +143,7 @@ __all__ = [
     "investigate_why",
     "load_semantic_domain",
     "profile_to_semantic_domain",
+    "sanitize_uploaded_markdown",
+    "validate_semantic_draft",
     "verify_analysis_claims",
 ]

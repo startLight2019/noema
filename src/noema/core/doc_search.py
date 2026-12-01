@@ -61,6 +61,15 @@ class MarkdownDocIndex:
                 chunks.extend(_split_markdown(path.read_text(encoding="utf-8"), path.name))
         return cls(chunks=chunks)
 
+    @classmethod
+    def from_texts(cls, items: list[tuple[str, str]]) -> MarkdownDocIndex:
+        """Build an index directly from in-memory (source_name, markdown_text) pairs."""
+        chunks: list[DocChunk] = []
+        for source, text in items:
+            if text.strip():
+                chunks.extend(_split_markdown(text, source))
+        return cls(chunks=chunks)
+
     def search(self, query: str, *, top_k: int = 2) -> list[DocSearchResult]:
         """Return top_k matching Markdown sections sorted by relevance."""
         if not self.chunks or not query.strip() or top_k <= 0:

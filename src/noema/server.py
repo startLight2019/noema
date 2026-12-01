@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.adapters.storage import SqliteBoardStore, SqliteGovernanceStore
+from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.agent import (
     LlmClient,
     NoemaOrchestrator,
@@ -190,8 +191,13 @@ def build_runtime_app(
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     adapter, datasource_label = _select_adapter(active_dir)
     trace_recorder = TraceRecorder(active_dir / "noema_traces.jsonl")
-    doc_index = MarkdownDocIndex.from_files(resolve_glossary_files(domain_path, _DEMO_GLOSSARY))
+    override_glossary = store.load_glossary(domain.domain)
+    if override_glossary:
+        doc_index = MarkdownDocIndex.from_texts([("published_glossary.md", override_glossary)])
+    else:
+        doc_index = MarkdownDocIndex.from_files(resolve_glossary_files(domain_path, _DEMO_GLOSSARY))
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
+    role_store = SqliteRoleAuthStore(str(active_dir / "noema_roles.db"), domain=domain)
     ds_names = set(domain.dataset_map().keys())
     if not any(r.dataset in ds_names for r in board_store.list_rules()):
         preset_rule = default_pulse_rule(domain)
@@ -209,6 +215,7 @@ def build_runtime_app(
         active_model=active_model,
         trace_recorder=trace_recorder,
         datasource_label=datasource_label,
+        role_store=role_store,
     )
 
 

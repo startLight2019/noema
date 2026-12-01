@@ -63,6 +63,11 @@ class SqliteGovernanceStore:
                 yaml_text TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS glossary_overrides (
+                domain TEXT PRIMARY KEY,
+                markdown_text TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         self._conn.commit()
@@ -164,6 +169,27 @@ class SqliteGovernanceStore:
             (domain,),
         ).fetchone()
         return str(row["yaml_text"]) if row is not None else None
+
+    def save_glossary(self, domain: str, markdown_text: str) -> None:
+        now = datetime.now(UTC).isoformat()
+        self._conn.execute(
+            """
+            INSERT INTO glossary_overrides (domain, markdown_text, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(domain) DO UPDATE SET
+                markdown_text = excluded.markdown_text,
+                updated_at = excluded.updated_at
+            """,
+            (domain, markdown_text, now),
+        )
+        self._conn.commit()
+
+    def load_glossary(self, domain: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT markdown_text FROM glossary_overrides WHERE domain = ?",
+            (domain,),
+        ).fetchone()
+        return str(row["markdown_text"]) if row is not None else None
 
     @staticmethod
     def _row_to_feedback(row: sqlite3.Row) -> FeedbackItem:
