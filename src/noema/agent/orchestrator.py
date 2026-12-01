@@ -9,8 +9,10 @@ import httpx
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from noema.agent.llm import LlmClient, LlmGatewayError
+from noema.agent.llm import LlmClient, LlmGatewayError, set_retry_observer
+from noema.agent.progress import Emit, ProgressReporter, stage_observer, summarize_contract
 from noema.agent.prompts import build_planner_prompts
+from noema.agent.proposal_runner import run_proposal
 from noema.agent.schemas import AgUiEvent, TurnProposal, TurnResult
 from noema.agent.turn_builders import (
     build_clarify_turn,
@@ -18,18 +20,9 @@ from noema.agent.turn_builders import (
     build_execution_turn,
 )
 from noema.core.errors import ContractValidationError, PermissionDeniedError, UnsafeSqlError
-from noema.core.executor import (
-    QueryExecutionResult,
-    ReadOnlyExecutor,
-    execute_exploratory_query,
-    execute_governed_query,
-)
-from noema.core.models import QueryContract, SemanticDomain, UserContext
-from noema.core.state import (
-    ClarificationRequest,
-    SessionQueryState,
-    apply_contract_patch,
-)
+from noema.core.executor import ReadOnlyExecutor, execute_governed_query
+from noema.core.models import SemanticDomain, UserContext
+from noema.core.state import SessionQueryState
 from noema.core.trusted_assets import InMemoryKnowledgeStore
 
 
@@ -54,36 +47,6 @@ class NoemaOrchestrator:
     def _model_name(self) -> str:
         return str(getattr(self.llm, "model", type(self.llm).__name__))
 
-    def _run_proposal(
-        self,
-        proposal: TurnProposal,
-        state: SessionQueryState,
-        domain: SemanticDomain,
-        user_context: UserContext,
-        adapter: ReadOnlyExecutor,
-    ) -> tuple[QueryExecutionResult | None, ClarificationRequest | None, QueryContract | None]:
-        if proposal.action == "clarify":
-            if proposal.clarification is None:
-                raise ContractValidationError("Clarify action requires a clarification payload.")
-            return None, proposal.clarification, state.last_contract
-
-        if proposal.action == "patch":
-            if state.last_contract is None or proposal.patch is None:
-                raise ContractValidationError("Patch requires both previous contract and patch diff.")
-            merged = apply_contract_patch(state.last_contract, proposal.patch)
-            return execute_governed_query(merged, domain, user_context, adapter), None, merged
-
-        if proposal.action == "query":
-            if proposal.contract is None:
-                raise ContractValidationError("Query action requires a QueryContract.")
-            res = execute_governed_query(proposal.contract, domain, user_context, adapter)
-            return res, None, proposal.contract
-
-        if not proposal.sql:
-            raise ContractValidationError("Exploratory action requires non-empty sql.")
-        res = execute_exploratory_query(proposal.sql, domain, user_context, adapter)
-        return res, None, None
-
     def handle_turn(
         self,
         *,
@@ -92,20 +55,53 @@ class NoemaOrchestrator:
         domain: SemanticDomain,
         user_context: UserContext,
         adapter: ReadOnlyExecutor,
+        emit: Emit | None = None,
     ) -> TurnResult:
-        """Execute one conversation turn with deterministic guards and bounded recovery."""
+        """Execute one conversation turn; progress events are streamed live through ``emit``."""
+        started = AgUiEvent(
+            type="RUN_STARTED", payload={"session_id": session_id, "question": question}
+        )
+        events: list[AgUiEvent] = [started]
+        if emit is not None:
+            emit(started)
+        prog = ProgressReporter(events, emit)
+        try:
+            return self._run_turn(
+                session_id, question, domain, user_context, adapter, events, prog
+            )
+        finally:
+            set_retry_observer(None)
+
+    def _run_turn(
+        self,
+        session_id: str,
+        question: str,
+        domain: SemanticDomain,
+        user_context: UserContext,
+        adapter: ReadOnlyExecutor,
+        events: list[AgUiEvent],
+        prog: ProgressReporter,
+    ) -> TurnResult:
         prev = self.get_state(session_id)
         model_name = self._model_name()
-        events: list[AgUiEvent] = [
-            AgUiEvent(type="RUN_STARTED", payload={"session_id": session_id, "question": question})
-        ]
 
+        prog.start("retrieve", "检索认证资产与黄金示例")
         asset = self.knowledge.match_trusted_asset(question)
+        example_cnt = len(self.knowledge.retrieve_examples(question, top_k=3))
+        prog.done(
+            "retrieve",
+            f"命中认证资产：{asset.title}" if asset is not None
+            else f"未命中认证资产 · 召回相似黄金示例 {example_cnt} 条供模型参考",
+        )
         if asset is not None:
             events.append(AgUiEvent(type="STEP_STARTED", payload={"step": "trusted_asset"}))
+            prog.start("compile", "校验认证资产契约 · 注入行权限 · 编译 SQL")
             try:
-                execution = execute_governed_query(asset.contract, domain, user_context, adapter)
+                execution = execute_governed_query(
+                    asset.contract, domain, user_context, adapter, stage_observer(prog)
+                )
             except (PermissionDeniedError, SQLAlchemyError, sqlite3.Error, OSError, RuntimeError) as exc:
+                prog.fail_running(str(exc))
                 return build_error_turn(
                     session_id=session_id,
                     state=prev,
@@ -116,6 +112,7 @@ class NoemaOrchestrator:
                     dialect=adapter.dialect,
                     attempts=0,
                 )
+            prog.note("finalize", "生成不可变快照指纹", execution.snapshot_hash[:16])
             next_state, res = build_execution_turn(
                 session_id=session_id,
                 prev=prev,
@@ -137,23 +134,48 @@ class NoemaOrchestrator:
             events.append(AgUiEvent(type="STEP_STARTED", payload={"step": "plan", "attempt": attempt}))
             sys_p, usr_p = build_planner_prompts(question, domain, prev, self.knowledge, error_feedback)
             stage = "llm_plan"
+            set_retry_observer(
+                lambda n, total, reason, a=attempt: prog.note(
+                    f"llm_retry_{a}",
+                    "模型网关瞬断，自动重试",
+                    f"第 {n}/{total - 1} 次重试 · {reason}",
+                    attempt=n,
+                )
+            )
+            suffix = "" if attempt == 1 else f"（第 {attempt} 次，已带上一次的纠错反馈）"
+            prog.start("plan", f"调用 {model_name} 规划查询契约{suffix}", attempt=attempt)
             try:
                 raw = self.llm.complete_json(sys_p, usr_p)
                 stage = "contract_validate"
                 proposal = TurnProposal.model_validate(raw)
+                detail = f"action={proposal.action}"
+                if proposal.contract is not None:
+                    detail += f" · {summarize_contract(proposal.contract)}"
+                elif proposal.explanation:
+                    detail += f" · {proposal.explanation[:120]}"
+                prog.done("plan", detail, attempt=attempt)
                 stage = "db_execute"
-                execution, clarification, new_contract = self._run_proposal(
-                    proposal, prev, domain, user_context, adapter
+                if proposal.action != "clarify":
+                    prog.start("compile", "校验契约与行权限 · 编译 SQL", attempt=attempt)
+                execution, clarification, new_contract = run_proposal(
+                    proposal, prev, domain, user_context, adapter, stage_observer(prog, attempt)
                 )
             except (ContractValidationError, UnsafeSqlError, ValidationError, ValueError) as exc:
                 error_feedback = str(exc)
                 last_validation_exc = exc
                 attempt_errors.append(f"第{attempt}次: {exc}")
+                prog.fail_running(error_feedback[:200])
+                prog.note(
+                    f"self_correct_{attempt}",
+                    "校验未通过，把错误反馈给模型自我修正",
+                    error_feedback[:200],
+                )
                 events.append(
                     AgUiEvent(type="STEP_FINISHED", payload={"step": "plan", "error": error_feedback})
                 )
                 continue
             except LlmGatewayError as exc:
+                prog.fail_running(exc.hint or exc.raw_error)
                 if exc.category == "llm_parse_error":
                     error_feedback = exc.raw_error
                     last_validation_exc = exc
@@ -181,6 +203,7 @@ class NoemaOrchestrator:
                 sqlite3.Error,
                 RuntimeError,
             ) as exc:
+                prog.fail_running(str(exc)[:200])
                 return build_error_turn(
                     session_id=session_id,
                     state=prev,
@@ -194,6 +217,7 @@ class NoemaOrchestrator:
                 )
 
             if clarification is not None:
+                prog.note("clarify", "口径存在歧义，向你确认后再执行", clarification.question)
                 next_state, res = build_clarify_turn(
                     session_id=session_id,
                     prev=prev,
@@ -210,6 +234,7 @@ class NoemaOrchestrator:
                 "governed" if execution.compiled.track == "governed" else "exploratory"
             )
             summary = proposal.explanation or f"Returned {execution.row_count} rows."
+            prog.note("finalize", "生成不可变快照指纹", execution.snapshot_hash[:16])
             next_state, res = build_execution_turn(
                 session_id=session_id,
                 prev=prev,

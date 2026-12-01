@@ -6,6 +6,8 @@ import ipaddress
 import json
 import re
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
@@ -50,6 +52,22 @@ def _should_trust_env(url: str) -> bool:
         return not (ip.is_private or ip.is_loopback or ip.is_link_local)
     except ValueError:
         return True
+
+
+_RETRY_OBSERVER: ContextVar[Callable[[int, int, str], None] | None] = ContextVar(
+    "noema_llm_retry_observer", default=None
+)
+
+
+def set_retry_observer(observer: Callable[[int, int, str], None] | None) -> None:
+    """Register a per-context callback invoked before each transient LLM retry."""
+    _RETRY_OBSERVER.set(observer)
+
+
+def _notify_retry(attempt: int, total: int, reason: str) -> None:
+    observer = _RETRY_OBSERVER.get()
+    if observer is not None:
+        observer(attempt, total, reason)
 
 
 def _safe_endpoint_label(url: str) -> str:
@@ -152,12 +170,14 @@ class OpenAICompatibleClient:
                     )
                 if resp.status_code in _TRANSIENT_STATUS and attempt < total_attempts:
                     last_resp = resp
+                    _notify_retry(attempt, total_attempts, f"网关返回 HTTP {resp.status_code}")
                     time.sleep(self.retry_backoff_seconds * attempt)
                     continue
                 return resp
             except (httpx.TransportError, OSError) as exc:
                 last_exc = exc
                 if attempt < total_attempts:
+                    _notify_retry(attempt, total_attempts, f"{type(exc).__name__}: {exc}")
                     time.sleep(self.retry_backoff_seconds * attempt)
                     continue
                 raise LlmGatewayError(

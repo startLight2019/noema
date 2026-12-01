@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import time
-from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -24,6 +21,7 @@ from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
 from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.runtime import RuntimeHolder
+from noema.api.streaming import stream_turn
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
 from noema.core.errors import ContractValidationError, PermissionDeniedError
@@ -50,11 +48,6 @@ class _DefaultDevAuthProvider(AuthProvider):
             allowed_datasets=None,
             allow_exploratory_sql=True,
         )
-
-
-def _format_sse(event_type: str, payload: dict[str, object]) -> str:
-    data = json.dumps({"type": event_type, "payload": payload}, ensure_ascii=False, default=str)
-    return f"event: {event_type}\ndata: {data}\n\n"
 
 
 def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
@@ -125,63 +118,11 @@ def create_app(
     @app.post("/api/v1/query/stream")
     def stream_query(payload: StreamQueryRequest, request: Request) -> StreamingResponse:
         user_context = resolver.authenticate(request.headers)
-        started = time.perf_counter()
-        turn = holder.orchestrator.handle_turn(
-            session_id=payload.session_id,
-            question=payload.question,
-            domain=holder.domain,
-            user_context=user_context,
-            adapter=holder.adapter,
+        return StreamingResponse(
+            stream_turn(holder, user_context, payload.session_id, payload.question),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-        duration_ms = int((time.perf_counter() - started) * 1000)
-        trace_id = turn.error_detail.trace_id if turn.error_detail else new_trace_id()
-        holder.trace_recorder.record(
-            TraceRecord(
-                trace_id=trace_id,
-                timestamp=datetime.now(UTC).isoformat(),
-                session_id=payload.session_id,
-                question=payload.question,
-                status=turn.status,
-                source=turn.source,
-                model=holder.active_model,
-                dialect=holder.adapter.dialect,
-                duration_ms=duration_ms,
-                sql=turn.execution.compiled.sql if turn.execution else "",
-                error_detail=turn.error_detail,
-            )
-        )
-
-        def event_generator() -> Iterator[str]:
-            for event in turn.events:
-                if event.type == "RUN_FINISHED" and turn.execution is not None:
-                    doc_hits = holder.doc_index.search(payload.question, top_k=2)
-                    citations = [
-                        {
-                            "source": h.chunk.source,
-                            "heading": h.chunk.heading,
-                            "content": h.chunk.content,
-                            "score": h.score,
-                        }
-                        for h in doc_hits
-                    ]
-                    snapshot_payload: dict[str, object] = {
-                        "name": "result_snapshot",
-                        "session_id": turn.session_id,
-                        "question": payload.question,
-                        "source": turn.source,
-                        "summary": turn.summary,
-                        "doc_citations": citations,
-                        "contract": (
-                            turn.state.last_contract.model_dump(mode="json")
-                            if turn.state.last_contract
-                            else None
-                        ),
-                        **turn.execution.model_dump(mode="json"),
-                    }
-                    yield _format_sse("CUSTOM", snapshot_payload)
-                yield _format_sse(event.type, event.payload)
-
-        return StreamingResponse(event_generator(), media_type="text/event-stream")
 
     @app.post("/api/v1/query/contract")
     def execute_contract_direct(contract: QueryContract, request: Request) -> dict[str, object]:

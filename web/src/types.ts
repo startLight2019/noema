@@ -147,6 +147,17 @@ export interface WhyReport {
   narrative_summary: string;
 }
 
+export interface ProgressStep {
+  key: string;
+  step: string;
+  label: string;
+  detail: string;
+  status: "running" | "done" | "error";
+  attempt: number;
+  durationMs: number;
+  startedAt: number;
+}
+
 export interface TurnItem {
   id: string;
   question: string;
@@ -162,6 +173,9 @@ export interface TurnItem {
   doc_citations: DocCitation[];
   clarification: ClarificationPayload | null;
   error_detail?: ErrorDetail | null;
+  timeline: ProgressStep[];
+  startedAt: number;
+  totalMs?: number;
 }
 
 export interface BoardCardLive {

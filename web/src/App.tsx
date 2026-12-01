@@ -10,6 +10,7 @@ import {
   switchActiveModel,
   type ModelsState,
 } from "./api";
+import { AgentTimeline } from "./components/AgentTimeline";
 import { BentoBoard } from "./components/BentoBoard";
 import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -22,6 +23,7 @@ import type {
   CompiledMeta,
   DocCitation,
   ErrorDetail,
+  ProgressStep,
   QueryContract,
   SemanticDomainMeta,
   TrustedAssetItem,
@@ -50,6 +52,63 @@ function errorBadgeText(err?: ErrorDetail | null): string {
   if (err.category === "db_error") return "数据库异常 · 诊断";
   if (err.category === "validation_error") return "契约校验失败 · 诊断";
   return "执行异常 · 诊断";
+}
+
+function connectStep(): ProgressStep {
+  return {
+    key: "connect:1",
+    step: "connect",
+    label: "已连接事件流，正在准备…",
+    detail: "",
+    status: "running",
+    attempt: 1,
+    durationMs: 0,
+    startedAt: Date.now(),
+  };
+}
+
+function localStep(label: string, detail: string, durationMs: number, status: ProgressStep["status"] = "done"): ProgressStep {
+  return {
+    key: `local:${label}`,
+    step: "local",
+    label,
+    detail,
+    status,
+    attempt: 1,
+    durationMs,
+    startedAt: Date.now() - durationMs,
+  };
+}
+
+function upsertStep(timeline: ProgressStep[], payload: Record<string, unknown>): ProgressStep[] {
+  const step = String(payload.step || "");
+  const attempt = Number(payload.attempt ?? 1);
+  const key = `${step}:${attempt}`;
+  const base = timeline.filter((s) => s.step !== "connect");
+  const idx = base.findIndex((s) => s.key === key);
+  const next: ProgressStep = {
+    key,
+    step,
+    label: String(payload.label || step),
+    detail: String(payload.detail || ""),
+    status: (payload.status as ProgressStep["status"]) || "done",
+    attempt,
+    durationMs: Number(payload.duration_ms ?? 0),
+    startedAt: idx >= 0 ? base[idx].startedAt : Date.now(),
+  };
+  if (idx >= 0) {
+    const copy = base.slice();
+    copy[idx] = next;
+    return copy;
+  }
+  return [...base, next];
+}
+
+function settle(t: TurnItem, failed = false): TurnItem {
+  const timeline = failed
+    ? t.timeline.map((s) => (s.status === "running" ? { ...s, status: "error" as const } : s))
+    : t.timeline;
+  return { ...t, timeline, loading: false, totalMs: Date.now() - t.startedAt };
 }
 
 export function App() {
@@ -127,7 +186,9 @@ export function App() {
         id,
         question,
         loading: true,
-        steps: ["已连接 AG-UI 事件流…"],
+        steps: [],
+        timeline: [connectStep()],
+        startedAt: Date.now(),
         source: "governed",
         summary: "",
         contract: null,
@@ -146,21 +207,19 @@ export function App() {
         setTurns((prev) =>
           prev.map((t) => {
             if (t.id !== id) return t;
-            if (eventType === "STEP_STARTED") {
-              return { ...t, steps: [...t.steps, `执行阶段: ${String(payload.step || "")}`] };
+            if (eventType === "CUSTOM" && payload.name === "progress") {
+              return { ...t, timeline: upsertStep(t.timeline, payload) };
             }
             if (eventType === "CUSTOM" && payload.name === "clarification") {
               return {
-                ...t,
-                loading: false,
+                ...settle(t),
                 source: "clarify",
                 clarification: payload as unknown as ClarificationPayload,
               };
             }
             if (eventType === "CUSTOM" && payload.name === "result_snapshot") {
               return {
-                ...t,
-                loading: false,
+                ...settle(t),
                 source: (payload.source as TurnItem["source"]) || "governed",
                 summary: String(payload.summary || ""),
                 contract: (payload.contract as QueryContract | null) || null,
@@ -173,15 +232,14 @@ export function App() {
             }
             if (eventType === "RUN_ERROR") {
               return {
-                ...t,
-                loading: false,
+                ...settle(t, true),
                 source: "error",
                 summary: String(payload.error || "执行失败"),
                 error_detail: (payload.error_detail as ErrorDetail | null) || null,
               };
             }
             if (eventType === "RUN_FINISHED") {
-              return { ...t, loading: false };
+              return t.loading ? settle(t) : t;
             }
             return t;
           }),
@@ -192,8 +250,7 @@ export function App() {
         prev.map((t) =>
           t.id === id
             ? {
-                ...t,
-                loading: false,
+                ...settle(t, true),
                 source: "error",
                 summary: err instanceof Error ? err.message : "请求失败",
               }
@@ -204,8 +261,10 @@ export function App() {
   };
 
   const handlePillChange = async (turnId: string, nextContract: QueryContract) => {
+    const began = performance.now();
     try {
       const res = await executeContractDirect(nextContract, sessionId);
+      const cost = Math.round(performance.now() - began);
       setTurns((prev) =>
         prev.map((t) =>
           t.id === turnId
@@ -218,6 +277,14 @@ export function App() {
                 rows: res.rows,
                 snapshot_hash: res.snapshot_hash,
                 error_detail: null,
+                timeline: [
+                  localStep(
+                    "免 LLM 确定性重算：编译契约 → 只读查询",
+                    `${res.compiled.dialect} · ${res.rows.length} 行`,
+                    cost,
+                  ),
+                ],
+                totalMs: cost,
                 summary: "已通过可编辑查询胶囊确定性重算（0 LLM 耗时）",
               }
             : t,
@@ -285,7 +352,9 @@ export function App() {
         id,
         question: drillQuestion,
         loading: true,
-        steps: ["免 LLM 确定性下钻执行中…"],
+        steps: [],
+        timeline: [connectStep()],
+        startedAt: Date.now(),
         source: "governed",
         summary: "",
         contract: nextContract,
@@ -299,14 +368,24 @@ export function App() {
       },
     ]);
 
+    const began = performance.now();
     try {
       const res = await executeContractDirect(nextContract, sessionId);
+      const cost = Math.round(performance.now() - began);
       setTurns((prev) =>
         prev.map((t) =>
           t.id === id
             ? {
                 ...t,
                 loading: false,
+                timeline: [
+                  localStep(
+                    "免 LLM 确定性下钻：编译契约 → 只读查询",
+                    `${res.compiled.dialect} · ${res.rows.length} 行`,
+                    cost,
+                  ),
+                ],
+                totalMs: cost,
                 source: "governed",
                 contract: nextContract,
                 compiled: res.compiled,
@@ -325,7 +404,7 @@ export function App() {
       const msg = err instanceof Error ? err.message : "下钻执行失败";
       setTurns((prev) =>
         prev.map((t) =>
-          t.id === id ? { ...t, loading: false, source: "error", summary: msg } : t,
+          t.id === id ? { ...settle(t, true), source: "error", summary: msg } : t,
         ),
       );
     }
@@ -468,11 +547,13 @@ export function App() {
                 )}
               </div>
 
-              {turn.loading && (
-                <div className="track-line">
-                  <Sparkles size={13} /> {turn.steps[turn.steps.length - 1]}
-                </div>
-              )}
+              <AgentTimeline
+                steps={turn.timeline}
+                loading={turn.loading}
+                failed={turn.source === "error"}
+                startedAt={turn.startedAt}
+                totalMs={turn.totalMs}
+              />
 
               {turn.clarification && (
                 <div className="clarify-card">

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from noema.core.compiler import compile_exploratory, compile_governed
@@ -14,6 +16,8 @@ from noema.core.models import (
     SemanticDomain,
     UserContext,
 )
+
+StageObserver = Callable[[str, dict[str, Any]], None]
 
 
 class ReadOnlyExecutor(Protocol):
@@ -38,8 +42,25 @@ class QueryExecutionResult(FrozenModel):
 def _finalize_execution(
     compiled: CompiledQuery,
     adapter: ReadOnlyExecutor,
+    observer: StageObserver | None = None,
 ) -> QueryExecutionResult:
+    if observer is not None:
+        observer(
+            "compiled",
+            {
+                "sql": compiled.sql,
+                "dialect": compiled.dialect,
+                "tables": list(compiled.tables),
+                "policies": list(compiled.applied_row_policies),
+            },
+        )
+    began = time.perf_counter()
     raw_columns, raw_rows = adapter.execute_read_only(compiled.sql)
+    if observer is not None:
+        observer(
+            "executed",
+            {"row_count": len(raw_rows), "ms": int((time.perf_counter() - began) * 1000)},
+        )
     visible_columns, masked_rows = apply_column_masks(raw_columns, raw_rows, compiled.column_masks)
     snapshot_hash = compute_snapshot_hash(visible_columns, masked_rows)
     return QueryExecutionResult(
@@ -56,10 +77,11 @@ def execute_governed_query(
     domain: SemanticDomain,
     user_context: UserContext,
     adapter: ReadOnlyExecutor,
+    observer: StageObserver | None = None,
 ) -> QueryExecutionResult:
     """Compile a Track A QueryContract and execute it through a read-only adapter."""
     compiled = compile_governed(contract, domain, user_context, dialect=adapter.dialect)
-    return _finalize_execution(compiled, adapter)
+    return _finalize_execution(compiled, adapter, observer)
 
 
 def execute_exploratory_query(
@@ -68,9 +90,10 @@ def execute_exploratory_query(
     user_context: UserContext,
     adapter: ReadOnlyExecutor,
     max_limit: int = 5000,
+    observer: StageObserver | None = None,
 ) -> QueryExecutionResult:
     """Validate/wrap Track B exploratory SQL and execute it through a read-only adapter."""
     compiled = compile_exploratory(
         raw_sql, domain, user_context, dialect=adapter.dialect, max_limit=max_limit
     )
-    return _finalize_execution(compiled, adapter)
+    return _finalize_execution(compiled, adapter, observer)
