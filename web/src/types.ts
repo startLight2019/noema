@@ -364,3 +364,27 @@ export interface AuditEventItem {
   duration_ms: number;
   snapshot_hash: string;
 }
+
+export interface HarnessReport {
+  total_cases: number;
+  total_passed: number;
+  pass_rate: number;
+  security_pass_rate: number;
+  duration_ms: number;
+  categories: Record<string, { passed: number; total: number }>;
+  failures: string[];
+}
+
+export interface TraceRecordItem {
+  trace_id: string;
+  timestamp: string;
+  session_id: string;
+  question: string;
+  status: string;
+  source: string;
+  model: string;
+  dialect: string;
+  duration_ms: number;
+  sql: string;
+  error_detail?: ErrorDetail | null;
+}

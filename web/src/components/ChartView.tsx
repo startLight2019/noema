@@ -1,14 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
+import type { DatasetMeta } from "../types";
 
 interface Props {
   columns: string[];
   rows: Record<string, unknown>[];
   dark: boolean;
+  dataset?: DatasetMeta;
   onDrill?: (mode: "filter" | "breakdown", labelValue: string) => void;
 }
 
 const PAGE_SIZE = 10;
+
+function getColumnGlossaryTip(col: string, dataset?: DatasetMeta): { label?: string; tip?: string } {
+  if (!dataset) return {};
+  const m = dataset.metrics.find((item) => item.name === col);
+  if (m) {
+    const aliases = m.aliases.length > 0 ? ` · 别名：${m.aliases.join("、")}` : "";
+    const unit = m.unit ? ` · 单位：${m.unit}` : "";
+    return {
+      label: m.label,
+      tip: `指标：${m.label} (${m.name})\n聚合公式：${m.expression}\n性质：${m.additive ? "可累加" : "不可加/比率"}${unit}${aliases}`,
+    };
+  }
+  const d = dataset.dimensions.find((item) => item.name === col);
+  if (d) {
+    const title = d.aliases[0] || d.name;
+    const aliases = d.aliases.length > 0 ? `\n别名：${d.aliases.join("、")}` : "";
+    return {
+      label: title !== d.name ? title : undefined,
+      tip: `维度：${title} (${d.name})\n物理列：${d.column} · 类型：${d.type}${aliases}`,
+    };
+  }
+  return {};
+}
 
 function isFiniteNum(val: unknown): boolean {
   if (val === null || val === undefined || val === "" || typeof val === "boolean") {
@@ -17,7 +42,7 @@ function isFiniteNum(val: unknown): boolean {
   return Number.isFinite(Number(val));
 }
 
-export function ChartView({ columns, rows, dark, onDrill }: Props) {
+export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
   const [mode, setMode] = useState<"bar" | "line" | "pie" | "table">("bar");
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [sortCol, setSortCol] = useState<string | null>(null);
@@ -333,24 +358,40 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
           <table className="data-table">
             <thead>
               <tr>
-                {columns.map((col) => (
-                  <th
-                    key={col}
-                    style={{ cursor: "pointer", userSelect: "none" }}
-                    onClick={() => {
-                      if (sortCol === col) {
-                        setSortDir((d) => (d === "desc" ? "asc" : "desc"));
-                      } else {
-                        setSortCol(col);
-                        setSortDir("desc");
-                      }
-                      setPage(0);
-                    }}
-                    title="点击排序"
-                  >
-                    {col} {sortCol === col ? (sortDir === "desc" ? "↓" : "↑") : ""}
-                  </th>
-                ))}
+                {columns.map((col) => {
+                  const meta = getColumnGlossaryTip(col, dataset);
+                  return (
+                    <th
+                      key={col}
+                      style={{ cursor: "pointer", userSelect: "none" }}
+                      onClick={() => {
+                        if (sortCol === col) {
+                          setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+                        } else {
+                          setSortCol(col);
+                          setSortDir("desc");
+                        }
+                        setPage(0);
+                      }}
+                      title={meta.tip ? `${meta.tip}\n（点击列头排序）` : "点击排序"}
+                    >
+                      <span>{meta.label ? `${meta.label} (${col})` : col}</span>
+                      {meta.tip && (
+                        <span
+                          style={{
+                            marginLeft: 4,
+                            fontSize: 10,
+                            color: "var(--governed)",
+                            borderBottom: "1px dotted var(--governed)",
+                          }}
+                        >
+                          口径ⓘ
+                        </span>
+                      )}
+                      {sortCol === col ? (sortDir === "desc" ? " ↓" : " ↑") : ""}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>

@@ -13,6 +13,8 @@ import type {
   PulseSchedulerStatus,
   SemanticVersionItem,
   AuditEventItem,
+  HarnessReport,
+  TraceRecordItem,
   SemanticDomainMeta,
   StudioTableMeta,
   TrustedAssetItem,
@@ -523,4 +525,26 @@ export async function fetchAuditLogs(params?: {
   if (params?.status) sp.set("status", params.status);
   const res = await fetch(`/api/v1/audit/logs?${sp.toString()}`);
   return res.ok ? res.json() : [];
+}
+
+export async function runHarnessSuite(): Promise<HarnessReport> {
+  const res = await fetch("/api/v1/harness/run", { method: "POST" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Harness 执行失败");
+  return data;
+}
+
+export async function fetchRecentTraces(onlyErrors = false): Promise<TraceRecordItem[]> {
+  const res = await fetch(`/api/v1/debug/traces?limit=30&only_errors=${onlyErrors}`);
+  return res.ok ? res.json() : [];
+}
+
+export async function sendTraceToFeedback(traceId: string): Promise<void> {
+  const res = await fetch(`/api/v1/harness/traces/${encodeURIComponent(traceId)}/to-feedback`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "转入校准队列失败");
+  }
 }

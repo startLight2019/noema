@@ -24,6 +24,8 @@ from noema.api.pulse_scheduler import PulseScheduler
 from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
+from noema.api.routes_harness import build_harness_router
+from noema.api.routes_im_bot import build_im_bot_router
 from noema.api.routes_policies import build_policies_router
 from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.routes_sessions import build_sessions_router
@@ -234,5 +236,7 @@ def create_app(
     app.include_router(build_studio_router(holder))
     app.include_router(build_policies_router(holder))
     app.include_router(build_sessions_router(holder))
+    app.include_router(build_harness_router(holder))
+    app.include_router(build_im_bot_router(holder))
     _mount_web_dist(app, web_dist_dir)
     return app

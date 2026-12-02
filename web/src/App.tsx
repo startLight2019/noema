@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Download, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Download, FileText, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
   executeContractDirect,
@@ -24,6 +24,7 @@ import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
+import { HarnessView } from "./components/HarnessView";
 import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
 import { SessionSidebar } from "./components/SessionSidebar";
@@ -149,7 +150,7 @@ export function App() {
   const [dark, setDark] = useState(false);
   const [tab, setTab] = useState<"ask" | "board" | "why" | "admin">("ask");
   const [adminSubTab, setAdminSubTab] = useState<
-    "studio" | "semantic" | "policies" | "calibration" | "audit"
+    "studio" | "semantic" | "policies" | "calibration" | "audit" | "harness"
   >("studio");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId, setSessionId] = useState(
@@ -627,6 +628,7 @@ export function App() {
                   ["policies", "权限中心"],
                   ["calibration", "校准队列"],
                   ["audit", "审计报表"],
+                  ["harness", "评测门禁"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -653,6 +655,7 @@ export function App() {
             )}
             {adminSubTab === "calibration" && <CalibrationQueueView />}
             {adminSubTab === "audit" && <AuditLogView />}
+            {adminSubTab === "harness" && <HarnessView />}
           </div>
         )}
 
@@ -671,6 +674,48 @@ export function App() {
               ))}
             </div>
           </section>
+        )}
+
+        {tab === "ask" && turns.some((t) => !t.loading && t.columns.length > 0) && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 12,
+              fontSize: 12,
+              color: "var(--text-muted)",
+            }}
+          >
+            <span>当前会话共 {turns.length} 轮对话</span>
+            <button
+              className="icon-btn"
+              onClick={() => {
+                const sections = turns
+                  .filter((t) => !t.loading && t.columns.length > 0)
+                  .map((t, idx) => {
+                    const hdr = `| ${t.columns.join(" | ")} |`;
+                    const sep = `| ${t.columns.map(() => "---").join(" | ")} |`;
+                    const body = t.rows
+                      .slice(0, 8)
+                      .map((r) => `| ${t.columns.map((c) => String(r[c] ?? "")).join(" | ")} |`)
+                      .join("\n");
+                    const sqlBlock = t.compiled?.sql ? `\n\`\`\`sql\n${t.compiled.sql}\n\`\`\`\n` : "";
+                    return `## ${idx + 1}. ${t.question}\n\n- 口径轨道：${t.source}\n- 摘要：${t.summary || "-"}\n- 快照 Hash：\`${t.snapshot_hash || "-"}\`\n\n${hdr}\n${sep}\n${body}\n${sqlBlock}`;
+                  });
+                const md = `# Noema 问数分析简报 (${domain?.domain || "report"})\n\n导出时间：${new Date().toISOString()}\n\n${sections.join("\n---\n\n")}`;
+                const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `noema_brief_${sessionId}.md`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <FileText size={12} /> 导出分析简报 (.md)
+            </button>
+          </div>
         )}
 
         {tab === "ask" &&
@@ -822,6 +867,7 @@ export function App() {
                   columns={turn.columns}
                   rows={turn.rows}
                   dark={dark}
+                  dataset={primaryDataset}
                   onDrill={(mode, val) => handleDrill(turn, mode, val)}
                 />
               )}
