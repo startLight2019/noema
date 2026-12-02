@@ -30,9 +30,11 @@ logger = logging.getLogger("noema.studio")
 
 
 class DatasourceProbeRequest(BaseModel):
-    """Inspect current active datasource or probe a newly supplied read-only URL."""
+    """Inspect current active datasource or probe/activate a saved or new URL."""
 
     url: str = ""
+    name: str = ""
+    profile_id: str | None = None
     schema_name: str | None = None
 
 
@@ -134,12 +136,30 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             "tables": _inspect_adapter_tables(holder.adapter, payload.schema_name),
         }
 
+    @router.get("/datasources")
+    def list_saved_datasources() -> list[dict[str, Any]]:
+        return [p.model_dump(mode="json") for p in holder.datasource_store.list_profiles()]
+
+    @router.delete("/datasources/{profile_id}")
+    def delete_saved_datasource(profile_id: str) -> dict[str, Any]:
+        if not holder.datasource_store.delete_profile(profile_id):
+            raise HTTPException(status_code=404, detail=f"未找到数据源 {profile_id!r}")
+        return {"ok": True, "id": profile_id}
+
     @router.post("/datasource/activate")
     def activate_datasource(payload: DatasourceProbeRequest) -> dict[str, Any]:
         raw_url = payload.url.strip()
-        if not raw_url:
-            raise HTTPException(status_code=400, detail="请提供合法的只读数据库连接 URL。")
-        dialect, label = _mask_url_label(raw_url)
+        if payload.profile_id and not raw_url:
+            found = holder.datasource_store.get_profile_url(payload.profile_id)
+            if found is None:
+                raise HTTPException(status_code=404, detail=f"未找到数据源 {payload.profile_id!r}")
+            summary, raw_url = found
+            dialect, label = summary.dialect, summary.label
+        elif raw_url:
+            dialect, label = _mask_url_label(raw_url)
+        else:
+            raise HTTPException(status_code=400, detail="请提供只读数据库连接 URL 或已保存的数据源 ID。")
+
         next_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=dialect)
         try:
             tables = next_adapter.list_tables(schema=payload.schema_name)
@@ -147,12 +167,19 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             next_adapter.dispose()
             raise HTTPException(status_code=400, detail=f"连接测试失败：{exc}") from exc
 
+        if payload.profile_id and not payload.url.strip():
+            activated = holder.datasource_store.activate_profile(payload.profile_id)
+            assert activated is not None
+            profile, _ = activated
+        else:
+            profile = holder.datasource_store.save_and_activate(
+                raw_url, name=payload.name, dialect=dialect, label=label
+            )
         dispose_fn = getattr(holder.adapter, "dispose", None)
-        holder.adapter = next_adapter
-        holder.datasource_label = label
+        holder.adapter, holder.datasource_label = next_adapter, label
         if callable(dispose_fn):
             dispose_fn()
-        return {"ok": True, "dialect": dialect, "datasource": label, "table_count": len(tables)}
+        return {"ok": True, "dialect": dialect, "datasource": label, "table_count": len(tables), "profile": profile.model_dump(mode="json")}
 
     @router.post("/modeling/draft")
     def generate_modeling_draft(payload: ModelingDraftRequest) -> dict[str, Any]:

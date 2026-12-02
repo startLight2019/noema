@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Download, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   executeContractDirect,
+  exportResultXlsx,
   fetchDomainMetrics,
   fetchModels,
   fetchRoles,
@@ -434,9 +435,11 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-title">Noema</span>
-          <span className="brand-sub">
+          <span
+            className="brand-sub"
+            title={`格物问数 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+          >
             格物问数 · {domain?.domain || "loading"}
-            {modelsState.datasource ? ` · ${modelsState.datasource}` : ""}
           </span>
         </div>
 
@@ -445,7 +448,7 @@ export function App() {
             问数台
           </button>
           <button className={`nav-tab ${tab === "board" ? "active" : ""}`} onClick={() => setTab("board")}>
-            活看板 · Pulse
+            活看板
           </button>
           <button className={`nav-tab ${tab === "why" ? "active" : ""}`} onClick={() => setTab("why")}>
             根因调查
@@ -478,7 +481,7 @@ export function App() {
 
         <div className="topbar-actions">
           {roles.length > 0 && (
-            <label className="pill" style={{ padding: "4px 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
+            <label className="pill" style={{ padding: "0 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
               <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
                 视角
               </span>
@@ -492,7 +495,7 @@ export function App() {
             </label>
           )}
           {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
-            <label className="pill" style={{ padding: "4px 8px" }}>
+            <label className="pill" style={{ padding: "0 8px" }}>
               <span style={{ color: "var(--governed)", fontWeight: 600 }}>LLM</span>
               <select
                 value={modelsState.active_model}
@@ -514,10 +517,10 @@ export function App() {
               演示规划器
             </span>
           )}
-          <button className="icon-btn" onClick={() => setPaletteOpen(true)}>
-            <Command size={13} /> ⌘K
+          <button className="icon-btn" onClick={() => setPaletteOpen(true)} title="认证资产与快捷指令 (⌘K)">
+            <Command size={13} /> K
           </button>
-          <button className="icon-btn" onClick={() => setDark((d) => !d)}>
+          <button className="icon-btn" onClick={() => setDark((d) => !d)} aria-label="切换主题">
             {dark ? <Sun size={13} /> : <Moon size={13} />}
           </button>
         </div>
@@ -565,6 +568,24 @@ export function App() {
                 <span className="turn-question">{turn.question}</span>
                 {!turn.loading && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {turn.columns.length > 0 && (
+                      <button
+                        className="icon-btn"
+                        onClick={() => {
+                          exportResultXlsx({
+                            title: turn.question || "noema_report",
+                            question: turn.question,
+                            columns: turn.columns,
+                            rows: turn.rows,
+                            sql: turn.compiled?.sql,
+                            track: turn.source,
+                            snapshot_hash: turn.snapshot_hash,
+                          }).catch(() => {});
+                        }}
+                      >
+                        <Download size={12} /> 导出 Excel
+                      </button>
+                    )}
                     {turn.contract && (
                       <button
                         className="icon-btn"

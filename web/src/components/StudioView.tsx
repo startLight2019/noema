@@ -1,20 +1,24 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import {
   activateStudioDatasource,
+  deleteStudioDatasource,
   fetchActiveGlossary,
+  fetchStudioDatasources,
   generateModelingDraft,
   inspectStudioDatasource,
   publishModelingDraft,
 } from "../api";
-import type { ModelingDraftResult, StudioTableMeta } from "../types";
+import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from "../types";
 
 interface Props {
   onPublished: () => void;
 }
 
 export function StudioView({ onPublished }: Props) {
+  const [dsName, setDsName] = useState("");
   const [dsUrl, setDsUrl] = useState("");
+  const [profiles, setProfiles] = useState<DatasourceProfileItem[]>([]);
   const [activeLabel, setActiveLabel] = useState("");
   const [dialect, setDialect] = useState("");
   const [tables, setTables] = useState<StudioTableMeta[]>([]);
@@ -52,8 +56,13 @@ export function StudioView({ onPublished }: Props) {
     }
   };
 
+  const loadProfiles = () => {
+    fetchStudioDatasources().then(setProfiles).catch(() => {});
+  };
+
   useEffect(() => {
     probe("").catch(() => {});
+    loadProfiles();
     fetchActiveGlossary()
       .then((g) => {
         if (g.domain) setDomainName(g.domain);
@@ -67,17 +76,48 @@ export function StudioView({ onPublished }: Props) {
     setBusy("activate");
     setNotice(null);
     try {
-      const res = await activateStudioDatasource({ url: dsUrl });
+      const res = await activateStudioDatasource({ url: dsUrl, name: dsName });
       setNotice({
         ok: true,
-        text: `已热切换活跃数据源至 ${res.datasource}（共发现 ${res.table_count} 张表）。`,
+        text: `已加密保存并热切换数据源至 ${res.datasource}（共 ${res.table_count} 张表）。`,
       });
-      await probe(dsUrl);
+      setDsUrl("");
+      setDsName("");
+      loadProfiles();
+      await probe("");
       onPublished();
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleActivateSaved = async (profileId: string) => {
+    setBusy("activate");
+    setNotice(null);
+    try {
+      const res = await activateStudioDatasource({ profile_id: profileId });
+      setNotice({
+        ok: true,
+        text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表）。`,
+      });
+      loadProfiles();
+      await probe("");
+      onPublished();
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDeleteSaved = async (profileId: string) => {
+    try {
+      await deleteStudioDatasource(profileId);
+      loadProfiles();
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "删除失败" });
     }
   };
 
@@ -175,7 +215,21 @@ export function StudioView({ onPublished }: Props) {
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <input
+            value={dsName}
+            onChange={(e) => setDsName(e.target.value)}
+            placeholder="名称（可选，如 零售正式库）"
+            style={{
+              flex: "0 0 220px",
+              padding: "8px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 12,
+            }}
+          />
           <input
             value={dsUrl}
             onChange={(e) => setDsUrl(e.target.value)}
@@ -183,6 +237,7 @@ export function StudioView({ onPublished }: Props) {
             className="mono"
             style={{
               flex: 1,
+              minWidth: 260,
               padding: "8px 10px",
               borderRadius: 8,
               border: "1px solid var(--border)",
@@ -192,9 +247,61 @@ export function StudioView({ onPublished }: Props) {
             }}
           />
           <button className="icon-btn" onClick={handleActivate} disabled={!dsUrl.trim() || busy !== null}>
-            设为当前数据源
+            保存并设为当前库
           </button>
         </div>
+
+        {profiles.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+            {profiles.map((p) => (
+              <div
+                key={p.id}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 8px",
+                  borderRadius: 8,
+                  border: `1px solid ${p.is_active ? "var(--governed)" : "var(--border)"}`,
+                  background: p.is_active ? "var(--governed-soft)" : "var(--bg)",
+                  fontSize: 12,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleActivateSaved(p.id)}
+                  disabled={busy !== null}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: p.is_active ? "var(--governed)" : "var(--text)",
+                    cursor: "pointer",
+                    fontWeight: p.is_active ? 600 : 400,
+                    padding: 0,
+                    fontSize: 12,
+                  }}
+                >
+                  {p.name} ({p.dialect})
+                </button>
+                <button
+                  type="button"
+                  title="删除数据源配置"
+                  onClick={() => handleDeleteSaved(p.id)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--text-muted)",
+                    cursor: "pointer",
+                    padding: 2,
+                    display: "inline-flex",
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 1fr) 1.5fr", gap: 12 }}>
           <div
@@ -333,13 +440,14 @@ export function StudioView({ onPublished }: Props) {
           placeholder="粘贴或上传业务指标定义、同义词、过滤规则说明（系统自动隔离危险指令并归一化格式）…"
           style={{
             width: "100%",
-            minHeight: 110,
-            padding: 10,
+            minHeight: 185,
+            padding: 12,
             borderRadius: 8,
             border: "1px solid var(--border)",
             background: "var(--bg)",
             color: "var(--text)",
             fontSize: 12,
+            lineHeight: 1.55,
           }}
         />
       </section>

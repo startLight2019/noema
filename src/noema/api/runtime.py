@@ -7,6 +7,7 @@ from typing import Literal
 
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
+from noema.adapters.storage.datasource_store import SqliteDatasourceStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecorder
 from noema.agent.orchestrator import NoemaOrchestrator
@@ -32,6 +33,7 @@ class RuntimeHolder:
     trace_recorder: TraceRecorder = field(default_factory=TraceRecorder)
     datasource_label: str = "sqlite · demo_sales.db"
     role_store: SqliteRoleAuthStore = field(default_factory=SqliteRoleAuthStore)
+    datasource_store: SqliteDatasourceStore = field(default_factory=SqliteDatasourceStore)
 
     def append_golden_example(self, example: GoldenExample) -> None:
         """Persist a promoted golden example and refresh the in-memory knowledge store."""

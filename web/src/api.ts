@@ -7,6 +7,7 @@ import type {
   PulseRuleItem,
   QueryContract,
   RolePolicyItem,
+  DatasourceProfileItem,
   SemanticDomainMeta,
   StudioTableMeta,
   TrustedAssetItem,
@@ -266,10 +267,33 @@ export async function inspectStudioDatasource(payload?: {
   return data;
 }
 
+export async function fetchStudioDatasources(): Promise<DatasourceProfileItem[]> {
+  const res = await fetch("/api/v1/studio/datasources");
+  return res.ok ? res.json() : [];
+}
+
+export async function deleteStudioDatasource(profileId: string): Promise<void> {
+  const res = await fetch(`/api/v1/studio/datasources/${encodeURIComponent(profileId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "删除数据源失败");
+  }
+}
+
 export async function activateStudioDatasource(payload: {
-  url: string;
+  url?: string;
+  name?: string;
+  profile_id?: string;
   schema_name?: string;
-}): Promise<{ ok: boolean; dialect: string; datasource: string; table_count: number }> {
+}): Promise<{
+  ok: boolean;
+  dialect: string;
+  datasource: string;
+  table_count: number;
+  profile?: DatasourceProfileItem;
+}> {
   const res = await fetch("/api/v1/studio/datasource/activate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -342,4 +366,33 @@ export async function deleteRolePolicy(roleId: string): Promise<void> {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.detail || "删除角色失败");
   }
+}
+
+export async function exportResultXlsx(payload: {
+  title: string;
+  question: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  sql?: string;
+  track?: string;
+  snapshot_hash?: string;
+}): Promise<void> {
+  const res = await fetch("/api/v1/export/xlsx", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "导出 Excel 失败");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${payload.title.slice(0, 30) || "noema_report"}.xlsx`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }

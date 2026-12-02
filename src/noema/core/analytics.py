@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal
 
@@ -144,13 +145,13 @@ def compute_additive_attribution(
     )
 
 
-def export_rows_to_xlsx(
+def build_xlsx_workbook_bytes(
     columns: Sequence[str],
     rows: Sequence[Mapping[str, Any]],
-    output_path: Path,
     title: str = "Noema Report",
-) -> Path:
-    """Export tabular rows to a clean, styled XLSX workbook."""
+    metadata: Mapping[str, str] | None = None,
+) -> bytes:
+    """Serialize tabular rows and optional governance metadata into an XLSX byte buffer."""
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -169,7 +170,30 @@ def export_rows_to_xlsx(
         )
         ws.column_dimensions[get_column_letter(idx)].width = min(max(max_len + 4, 12), 48)
 
+    if metadata:
+        meta_ws = wb.create_sheet("口径与审计说明")
+        meta_ws.append(["审计项", "内容"])
+        for cell in meta_ws[1]:
+            cell.font = Font(bold=True)
+        for key, value in metadata.items():
+            meta_ws.append([key, value])
+        meta_ws.column_dimensions["A"].width = 22
+        meta_ws.column_dimensions["B"].width = 84
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_rows_to_xlsx(
+    columns: Sequence[str],
+    rows: Sequence[Mapping[str, Any]],
+    output_path: Path,
+    title: str = "Noema Report",
+    metadata: Mapping[str, str] | None = None,
+) -> Path:
+    """Export tabular rows to a clean, styled XLSX workbook."""
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(dest)
+    dest.write_bytes(build_xlsx_workbook_bytes(columns, rows, title=title, metadata=metadata))
     return dest

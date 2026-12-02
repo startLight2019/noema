@@ -64,34 +64,51 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
     const textColor = dark ? "#9e9688" : "#6c665b";
     const splitColor = dark ? "#2a2720" : "#ece8df";
 
+    const plottedCols = numericCols.slice(0, 2);
+    const maxBySeries = plottedCols.map((col) =>
+      Math.max(1, ...rows.map((r) => (isFiniteNum(r[col]) ? Math.abs(Number(r[col])) : 0))),
+    );
+    const useDualAxis =
+      plottedCols.length === 2 &&
+      (maxBySeries[0] / maxBySeries[1] >= 4 || maxBySeries[1] / maxBySeries[0] >= 4);
+
     instance.setOption({
       tooltip: { trigger: "axis" },
       legend: {
         top: 0,
         textStyle: { color: textColor, fontSize: 12 },
       },
-      grid: { left: 48, right: 20, top: 36, bottom: 28 },
+      grid: { left: 14, right: useDualAxis ? 14 : 18, top: 38, bottom: 16, containLabel: true },
       xAxis: {
         type: "category",
         data: rows.map((r) => String(r[labelCol] ?? "")),
         axisLabel: { color: textColor, fontSize: 12 },
         axisLine: { lineStyle: { color: splitColor } },
       },
-      yAxis: {
-        type: "value",
-        axisLabel: { color: textColor, fontSize: 11 },
-        splitLine: { lineStyle: { color: splitColor } },
-      },
-      series: numericCols.slice(0, 2).map((col, idx) => ({
+      yAxis: useDualAxis
+        ? plottedCols.map((col, idx) => ({
+            type: "value",
+            name: col,
+            nameTextStyle: { color: textColor, fontSize: 11 },
+            axisLabel: { color: textColor, fontSize: 11 },
+            splitLine: { show: idx === 0, lineStyle: { color: splitColor } },
+          }))
+        : {
+            type: "value",
+            axisLabel: { color: textColor, fontSize: 11 },
+            splitLine: { lineStyle: { color: splitColor } },
+          },
+      series: plottedCols.map((col, idx) => ({
         name: col,
-        type: mode,
-        smooth: mode === "line",
+        type: useDualAxis && idx === 1 ? "line" : mode,
+        yAxisIndex: useDualAxis ? idx : 0,
+        smooth: mode === "line" || (useDualAxis && idx === 1),
         barMaxWidth: 38,
         symbolSize: 8,
         cursor: onDrillRef.current ? "pointer" : "default",
         itemStyle: {
           color: idx === 0 ? accent : secondary,
-          borderRadius: mode === "bar" ? [5, 5, 0, 0] : 0,
+          borderRadius: mode === "bar" && !(useDualAxis && idx === 1) ? [5, 5, 0, 0] : 0,
         },
         data: rows.map((r) => (isFiniteNum(r[col]) ? Number(r[col]) : 0)),
       })),

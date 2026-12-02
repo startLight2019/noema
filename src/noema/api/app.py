@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from noema.adapters.interfaces import AuthProvider
 from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
+from noema.adapters.storage.datasource_store import SqliteDatasourceStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
 from noema.agent.orchestrator import NoemaOrchestrator
@@ -70,12 +71,14 @@ def create_app(
     trace_recorder: TraceRecorder | None = None,
     datasource_label: str = "sqlite · demo_sales.db",
     role_store: SqliteRoleAuthStore | None = None,
+    datasource_store: SqliteDatasourceStore | None = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.4.0")
     gov_store = store or SqliteGovernanceStore(":memory:")
     b_store = board_store or SqliteBoardStore(":memory:")
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
+    ds_store = datasource_store or SqliteDatasourceStore(":memory:")
     resolver = auth_provider or DynamicRoleAuthProvider(r_store)
     holder = RuntimeHolder(
         orchestrator=orchestrator,
@@ -90,6 +93,7 @@ def create_app(
         trace_recorder=trace_recorder or TraceRecorder(),
         datasource_label=datasource_label,
         role_store=r_store,
+        datasource_store=ds_store,
     )
     app.state.holder = holder
 

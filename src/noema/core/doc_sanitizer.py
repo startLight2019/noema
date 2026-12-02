@@ -11,6 +11,7 @@ from sqlglot.errors import ParseError
 
 from noema.core.models import Dialect, FrozenModel, SemanticDomain
 from noema.core.profiler import TableSchema
+from noema.core.sql_guard import assert_safe_functions
 
 _SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -171,6 +172,28 @@ def validate_semantic_draft(
                         severity="error",
                         target=f"{ds.name}.{metric.name}",
                         message=f"指标表达式引用了不存在的物理列：{', '.join(missing)}",
+                    )
+                )
+
+        dataset_names = {item.name for item in domain.datasets}
+        for rel in ds.relations:
+            if rel.target not in dataset_names:
+                issues.append(
+                    DraftAuditIssue(
+                        severity="error",
+                        target=f"{ds.name}.relations.{rel.target}",
+                        message=f"关联目标数据集 `{rel.target}` 未在语义域中定义。",
+                    )
+                )
+            try:
+                join_ast = sqlglot.parse_one(f"SELECT 1 FROM a JOIN b ON {rel.on}", read=dialect)
+                assert_safe_functions(join_ast)
+            except Exception as exc:  # noqa: BLE001 - report syntax/safety errors in audit
+                issues.append(
+                    DraftAuditIssue(
+                        severity="error",
+                        target=f"{ds.name}.relations.{rel.target}",
+                        message=f"关联条件 `{rel.on}` 解析或安全校验失败：{exc}",
                     )
                 )
 

@@ -197,13 +197,14 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
             }}
           />
           <label className="pill">
-            <span style={{ color: "var(--text-muted)" }}>阈值 %</span>
+            <span style={{ color: "var(--text-muted)" }}>阈值</span>
             <input
               type="number"
               value={newThreshold}
               onChange={(e) => setNewThreshold(e.target.value)}
-              style={{ width: 54, border: "none", background: "transparent", color: "var(--text)" }}
+              style={{ width: 46, border: "none", background: "transparent", color: "var(--text)", textAlign: "right" }}
             />
+            <span style={{ color: "var(--text-muted)" }}>%</span>
           </label>
           <button className="icon-btn" onClick={handleAddRule}>
             <Bell size={12} /> 添加规则

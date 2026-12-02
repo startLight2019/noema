@@ -291,3 +291,68 @@ def test_modeler_prunes_llm_extra_fields_and_preserves_dim_aliases() -> None:
     assert "所属大区" in dim.aliases
     assert "大区" in dim.aliases
     assert "含税销售额" in gl_md and "ads_sale_detail" in yaml_txt
+
+
+def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
+    captured_prompt: list[str] = []
+
+    class IncrementalPatchStubLlm:
+        def complete_json(self, system_prompt: str, user_prompt: str) -> dict:
+            captured_prompt.append(user_prompt)
+            return {
+                "domain_description": "零售销售宽表域",
+                "datasets": [
+                    {
+                        "name": "ads_sale_detail",
+                        "description": "门店销售明细",
+                        "dimension_aliases": {"region_name": ["所属大区", "区域"]},
+                        "metric_patches": {
+                            "sale_amt": {"label": "含税销售额", "aliases": ["总销售额"], "unit": "元"}
+                        },
+                        "extra_metrics": [
+                            {
+                                "name": "gross_margin",
+                                "label": "毛利率",
+                                "expression": "SUM(profit_amt) / NULLIF(SUM(sale_amt), 0)",
+                                "aliases": ["销售毛利率"],
+                                "additive": False,
+                                "unit": "%",
+                            }
+                        ],
+                    }
+                ],
+                "glossary_sections": [
+                    {"heading": "1. 核心口径", "content": "毛利率按总毛利除以含税销售额计算。"}
+                ],
+            }
+
+    tbl = TableSchema(
+        name="ads_sale_detail",
+        columns=(
+            ColumnSchema(name="region_name", data_type="varchar(32)", comment="大区"),
+            ColumnSchema(name="sale_amt", data_type="decimal(12,2)", comment="销售额"),
+            ColumnSchema(name="profit_amt", data_type="decimal(12,2)", comment="毛利额"),
+        ),
+    )
+    dom, yaml_txt, gl_md, san, audit, used_llm = generate_semantic_and_glossary_draft(
+        llm=IncrementalPatchStubLlm(),  # type: ignore[arg-type]
+        domain_name="retail_wide",
+        datasource_name="mysql_yolo",
+        dialect="mysql",
+        tables=[tbl],
+        samples_by_table={"ads_sale_detail": {"region_name": ["华东", "西南", "华北", "华南", "西北"]}},
+        raw_doc_text="毛利率=毛利额/含税销售额。",
+    )
+    assert used_llm is True
+    assert audit.passed is True
+    assert san.had_injection is False
+    assert "input_baseline" not in captured_prompt[0]
+    assert dom.description == "零售销售宽表域"
+    ds = dom.datasets[0]
+    reg_dim = ds.dimension_map()["region_name"]
+    assert {"大区", "所属大区", "区域"} <= set(reg_dim.aliases)
+    sale_m = ds.metric_map()["sale_amt"]
+    assert sale_m.label == "含税销售额" and sale_m.unit == "元"
+    margin_m = ds.metric_map()["gross_margin"]
+    assert margin_m.additive is False and "NULLIF" in margin_m.expression
+    assert "毛利率" in gl_md and "gross_margin" in yaml_txt

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Command, Search } from "lucide-react";
+import { CheckSquare, Command, Search, SunMoon } from "lucide-react";
 import type { TrustedAssetItem } from "../types";
 
 interface Props {
@@ -98,8 +98,8 @@ export function CommandPalette({
               onClose();
             }}
           >
-            <span>
-              <Command size={12} style={{ marginRight: 6 }} />
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <Command size={13} color="var(--text-muted)" />
               打开语义模型 YAML 双向编辑器
             </span>
           </button>
@@ -110,7 +110,10 @@ export function CommandPalette({
               onClose();
             }}
           >
-            <span>查看点踩校准队列</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <CheckSquare size={13} color="var(--text-muted)" />
+              查看点踩校准队列
+            </span>
           </button>
           <button
             className="mention-item"
@@ -119,7 +122,10 @@ export function CommandPalette({
               onClose();
             }}
           >
-            <span>切换宣纸亮色 / 炭黑暗色主题</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <SunMoon size={13} color="var(--text-muted)" />
+              切换宣纸亮色 / 炭黑暗色主题
+            </span>
           </button>
         </div>
       </div>

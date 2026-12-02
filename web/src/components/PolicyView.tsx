@@ -104,17 +104,17 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
           <div style={{ color: "var(--text-muted)", fontSize: 13 }}>请选择左侧角色或点击新建</div>
         ) : (
           <>
-            <div className="turn-header">
-              <div>
+            <div className="turn-header" style={{ flexWrap: "wrap", gap: 12 }}>
+              <div style={{ minWidth: 240, flex: 1 }}>
                 <div className="turn-question">
                   <Shield size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                   内核四层权限策略：{editing.display_name}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                  策略由 `sqlglot` AST 与结果脱敏器强制执行，不依赖大模型记忆。
+                  策略由 <code className="mono">sqlglot</code> AST 与结果脱敏器强制执行，不依赖大模型记忆。
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                 <button
                   className="icon-btn"
                   onClick={() => {
@@ -144,7 +144,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
               </div>
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 10, marginBottom: 14 }}>
               <label style={{ fontSize: 12 }}>
                 显示名称
                 <input
@@ -246,6 +246,12 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                   + 添加行规则
                 </button>
               </div>
+              {editing.row_policies.length > 0 && (
+                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 11, color: "var(--text-muted)" }}>
+                  <span style={{ width: 140 }}>数据集</span>
+                  <span style={{ flex: 1 }}>SQL 行过滤条件（WHERE）</span>
+                </div>
+              )}
               {editing.row_policies.map((rp: RowPolicyItem, idx: number) => (
                 <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
                   <input
@@ -298,6 +304,14 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                   + 添加脱敏列
                 </button>
               </div>
+              {editing.column_masks.length > 0 && (
+                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 11, color: "var(--text-muted)" }}>
+                  <span style={{ width: 130 }}>数据集</span>
+                  <span style={{ flex: 1 }}>物理列名</span>
+                  <span style={{ width: 158 }}>脱敏策略</span>
+                  <span style={{ width: 42 }} />
+                </div>
+              )}
               {editing.column_masks.map((cm: ColumnMaskItem, idx: number) => (
                 <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
                   <input

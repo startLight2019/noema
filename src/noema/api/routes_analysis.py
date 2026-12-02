@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
 from noema.api.runtime import RuntimeHolder
+from noema.core.analytics import build_xlsx_workbook_bytes
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.why_engine import WhyInvestigationRequest, investigate_why
+
+
+class ExportXlsxRequest(BaseModel):
+    """Export tabular query result rows and audit notes as an XLSX download."""
+
+    title: str = "noema_report"
+    question: str = ""
+    columns: list[str] = Field(min_length=1)
+    rows: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)
+    sql: str = ""
+    track: str = ""
+    snapshot_hash: str = ""
 
 
 def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIRouter:
@@ -44,5 +61,29 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             }
             for hit in hits
         ]
+
+    @router.post("/export/xlsx")
+    def export_query_xlsx(payload: ExportXlsxRequest, request: Request) -> Response:
+        user_context = resolver.authenticate(request.headers)
+        meta = {
+            "提问": payload.question or payload.title,
+            "查询轨道": payload.track or "-",
+            "执行 SQL": payload.sql or "-",
+            "快照 Hash": payload.snapshot_hash or "-",
+            "操作角色": ", ".join(user_context.roles) or user_context.user_id,
+            "导出时间": datetime.now(UTC).isoformat(),
+        }
+        blob = build_xlsx_workbook_bytes(
+            payload.columns,
+            payload.rows,
+            title=payload.title or "Noema Report",
+            metadata=meta,
+        )
+        encoded = quote(f"{payload.title[:40] or 'noema_report'}.xlsx")
+        return Response(
+            content=blob,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=\"noema_report.xlsx\"; filename*=UTF-8''{encoded}"},
+        )
 
     return router

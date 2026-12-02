@@ -15,7 +15,7 @@ import yaml
 from fastapi import FastAPI
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
-from noema.adapters.storage import SqliteBoardStore, SqliteGovernanceStore
+from noema.adapters.storage import SqliteBoardStore, SqliteDatasourceStore, SqliteGovernanceStore
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.agent import (
     LlmClient,
@@ -140,7 +140,25 @@ def _select_llm() -> tuple[LlmClient, Literal["llm", "demo"], list[str], str]:
     return RuleBasedDemoLlm(), "demo", [], "RuleBasedDemoLlm"
 
 
-def _select_adapter(data_dir: Path) -> tuple[ReadOnlyExecutor, str]:
+def _select_adapter(
+    data_dir: Path, datasource_store: SqliteDatasourceStore | None = None
+) -> tuple[ReadOnlyExecutor, str]:
+    if datasource_store is not None:
+        try:
+            active = datasource_store.get_active_url()
+        except ValueError as exc:
+            logging.getLogger("noema.server").warning("已忽略损坏的持久化数据源凭证：%s", exc)
+            active = None
+        if active is not None:
+            summary, saved_url = active
+            try:
+                cand = SqlAlchemyDatasourceAdapter(saved_url, dialect=summary.dialect)
+                cand.list_tables()
+                return cand, summary.label
+            except Exception as exc:  # noqa: BLE001 - fall back to .env/demo on unreachable saved DB
+                logging.getLogger("noema.server").warning(
+                    "恢复持久化数据源 %s 失败，已回退默认配置：%s", summary.label, exc
+                )
     ds_url = os.environ.get("NOEMA_DATASOURCE_URL", "").strip()
     if ds_url:
         dialect: Dialect = "mysql" if ds_url.startswith("mysql") else "postgres"
@@ -189,7 +207,8 @@ def build_runtime_app(
 
     llm_client, llm_mode, available_models, active_model = _select_llm()
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
-    adapter, datasource_label = _select_adapter(active_dir)
+    datasource_store = SqliteDatasourceStore(str(active_dir / "noema_datasources.db"))
+    adapter, datasource_label = _select_adapter(active_dir, datasource_store)
     trace_recorder = TraceRecorder(active_dir / "noema_traces.jsonl")
     override_glossary = store.load_glossary(domain.domain)
     if override_glossary:
@@ -216,6 +235,7 @@ def build_runtime_app(
         trace_recorder=trace_recorder,
         datasource_label=datasource_label,
         role_store=role_store,
+        datasource_store=datasource_store,
     )
 
 

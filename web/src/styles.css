@@ -63,7 +63,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 28px;
+  gap: 12px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
@@ -72,24 +73,33 @@ body {
 .brand {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .brand-sub {
   font-size: 12px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
 }
 
 .nav-tabs {
   display: flex;
-  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 4px;
   background: var(--surface-subtle);
   padding: 4px;
   border-radius: 10px;
@@ -99,9 +109,13 @@ body {
   border: none;
   background: transparent;
   color: var(--text-muted);
-  padding: 6px 14px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 7px;
   font-size: 13px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -116,19 +130,39 @@ body {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.topbar-actions .pill,
+.topbar-actions .icon-btn {
+  height: 32px;
+  white-space: nowrap;
+}
+
+.topbar-actions .pill select {
+  max-width: 124px;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 1380px) {
+  .topbar-actions .pill select {
+    max-width: 175px;
+  }
 }
 
 .icon-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  padding: 6px 11px;
+  padding: 5px 10px;
   border-radius: 8px;
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -138,9 +172,9 @@ body {
 
 .main-container {
   width: 100%;
-  max-width: 1060px;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 28px 24px 120px;
+  padding: 24px 24px 156px;
   flex: 1;
 }
 
@@ -166,9 +200,9 @@ body {
 
 .starter-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  max-width: 820px;
+  max-width: 760px;
   margin: 0 auto;
 }
 
@@ -262,7 +296,8 @@ body {
   font-size: 12px;
 }
 
-.pill select {
+.pill select,
+.pill input[type="date"] {
   border: none;
   background: transparent;
   color: var(--text);
@@ -270,6 +305,11 @@ body {
   font-weight: 600;
   cursor: pointer;
   outline: none;
+}
+
+.pill input[type="date"] {
+  font-family: var(--font-mono);
+  font-weight: 500;
 }
 
 .pill-remove {

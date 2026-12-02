@@ -301,3 +301,12 @@ export interface RolePolicyItem {
   column_masks: ColumnMaskItem[];
   builtin?: boolean;
 }
+
+export interface DatasourceProfileItem {
+  id: string;
+  name: string;
+  dialect: "mysql" | "postgres";
+  label: string;
+  is_active: boolean;
+  updated_at: string;
+}
