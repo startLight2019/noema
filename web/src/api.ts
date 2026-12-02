@@ -12,6 +12,7 @@ import type {
   StoredTurnItem,
   PulseSchedulerStatus,
   SemanticVersionItem,
+  AuditEventItem,
   SemanticDomainMeta,
   StudioTableMeta,
   TrustedAssetItem,
@@ -171,6 +172,7 @@ export interface ModelsState {
   models: string[];
   dialect?: string;
   datasource?: string;
+  auth_mode?: "dev" | "jwt";
 }
 
 export async function fetchModels(): Promise<ModelsState> {
@@ -508,4 +510,17 @@ export async function rollbackSemanticVersion(
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || "版本回滚失败");
   return data;
+}
+
+export async function fetchAuditLogs(params?: {
+  limit?: number;
+  action?: string;
+  status?: string;
+}): Promise<AuditEventItem[]> {
+  const sp = new URLSearchParams();
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.action) sp.set("action", params.action);
+  if (params?.status) sp.set("status", params.status);
+  const res = await fetch(`/api/v1/audit/logs?${sp.toString()}`);
+  return res.ok ? res.json() : [];
 }

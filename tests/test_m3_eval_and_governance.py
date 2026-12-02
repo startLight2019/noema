@@ -73,6 +73,7 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
         "active_model": "RuleBasedDemoLlm",
         "dialect": "postgres",
         "datasource": "sqlite · demo_sales.db",
+        "auth_mode": "dev",
     }
 
     assets = client.get("/api/v1/trusted-assets").json()
@@ -157,6 +158,7 @@ def test_dotenv_loading_and_runtime_model_switching(
         "models": ["Model-A", "Model-B"],
         "dialect": "postgres",
         "datasource": "sqlite · demo_sales.db",
+        "auth_mode": "dev",
     }
     switched = client.post("/api/v1/models/active", json={"model": "Model-B"})
     assert switched.status_code == 200

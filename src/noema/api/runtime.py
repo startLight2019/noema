@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from noema.adapters.interfaces import AuditSink
+from noema.adapters.storage.audit_store import SqliteAuditStore
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
@@ -39,6 +41,8 @@ class RuntimeHolder:
     role_store: SqliteRoleAuthStore = field(default_factory=SqliteRoleAuthStore)
     datasource_store: SqliteDatasourceStore = field(default_factory=SqliteDatasourceStore)
     session_store: SqliteSessionStore = field(default_factory=SqliteSessionStore)
+    audit_store: AuditSink = field(default_factory=SqliteAuditStore)
+    auth_mode: Literal["dev", "jwt"] = "dev"
     pulse_scheduler: PulseScheduler | None = None
 
     def append_golden_example(self, example: GoldenExample) -> None:

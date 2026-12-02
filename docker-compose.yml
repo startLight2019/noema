@@ -9,5 +9,24 @@ services:
     volumes:
       - noema_data:/app/data
 
+  jdbc-sidecar:
+    profiles: ["jdbc"]
+    image: eclipse-temurin:17-jdk
+    working_dir: /opt/sidecar
+    volumes:
+      - ./sidecars/java-jdbc:/opt/sidecar
+    command: >
+      sh -c "mkdir -p build &&
+      javac -d build src/main/java/ai/noema/jdbc/JdbcSidecarServer.java &&
+      java -cp 'build:drivers/*' ai.noema.jdbc.JdbcSidecarServer"
+    ports:
+      - "18900:18900"
+    environment:
+      SIDECAR_PORT: "18900"
+      JDBC_URL: "${JDBC_URL:-jdbc:mysql://host.docker.internal:3306/demo}"
+      JDBC_USER: "${JDBC_USER:-readonly}"
+      JDBC_PASSWORD: "${JDBC_PASSWORD:-}"
+      NOEMA_SIDECAR_TOKEN: "${NOEMA_SIDECAR_TOKEN:-change-me}"
+
 volumes:
   noema_data:

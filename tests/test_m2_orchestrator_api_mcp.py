@@ -203,6 +203,7 @@ def test_fastapi_endpoints_and_ag_ui_sse_stream() -> None:
         "active_model": "RuleBasedDemoLlm",
         "dialect": "postgres",
         "datasource": "sqlite · demo_sales.db",
+        "auth_mode": "dev",
     }
     metrics_resp = client.get("/api/v1/domain/metrics")
     assert metrics_resp.status_code == 200

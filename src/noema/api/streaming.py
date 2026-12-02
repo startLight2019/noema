@@ -114,6 +114,19 @@ def stream_turn(
     turn: TurnResult = outcome["turn"]
     if turn.source != "error":
         holder.session_store.save_turn(session_id, question, turn)
+    holder.audit_store.record({
+        "user_id": user_context.user_id,
+        "roles": user_context.roles,
+        "action": "query",
+        "dataset": turn.state.last_contract.dataset if turn.state.last_contract else "",
+        "track": turn.source,
+        "sql_text": turn.execution.compiled.sql if turn.execution else "",
+        "row_policies": turn.execution.compiled.applied_row_policies if turn.execution else (),
+        "row_count": turn.execution.row_count if turn.execution else 0,
+        "status": turn.status,
+        "duration_ms": int(outcome["duration_ms"]),
+        "snapshot_hash": turn.execution.snapshot_hash if turn.execution else "",
+    })
     trace_id = turn.error_detail.trace_id if turn.error_detail else new_trace_id()
     holder.trace_recorder.record(
         TraceRecord(

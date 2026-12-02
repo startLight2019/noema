@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import os
+import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -17,7 +19,11 @@ from noema.core.analytics import build_xlsx_workbook_bytes
 from noema.core.doc_parser import extract_text_from_document_bytes
 from noema.core.doc_sanitizer import sanitize_uploaded_markdown
 from noema.core.errors import ContractValidationError, PermissionDeniedError
+from noema.core.executor import execute_governed_query
+from noema.core.models import QueryContract
+from noema.core.verifier import AnalysisClaim, verify_analysis_claims
 from noema.core.why_engine import WhyInvestigationRequest, investigate_why
+from noema.sandbox import SandboxPolicy, run_analysis_code
 
 
 class DocExtractRequest(BaseModel):
@@ -37,6 +43,14 @@ class ExportXlsxRequest(BaseModel):
     sql: str = ""
     track: str = ""
     snapshot_hash: str = ""
+
+
+class SandboxAnalysisRequest(BaseModel):
+    """Run isolated Python analysis against an RLS-protected governed snapshot."""
+
+    contract: QueryContract
+    code: str = Field(min_length=1)
+    claims: list[AnalysisClaim] = Field(default_factory=list)
 
 
 def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIRouter:
@@ -90,11 +104,69 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             metadata=meta,
         )
         encoded = quote(f"{payload.title[:40] or 'noema_report'}.xlsx")
+        holder.audit_store.record({
+            "user_id": user_context.user_id,
+            "roles": user_context.roles,
+            "action": "export_xlsx",
+            "dataset": payload.title[:40],
+            "track": payload.track,
+            "sql_text": payload.sql,
+            "row_count": len(payload.rows),
+            "status": "ok",
+            "snapshot_hash": payload.snapshot_hash,
+        })
         return Response(
             content=blob,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f"attachment; filename=\"noema_report.xlsx\"; filename*=UTF-8''{encoded}"},
         )
+
+    @router.post("/analysis/sandbox")
+    def run_sandboxed_analysis(payload: SandboxAnalysisRequest, request: Request) -> dict[str, Any]:
+        user_context = resolver.authenticate(request.headers)
+        started = time.perf_counter()
+        try:
+            exec_res = execute_governed_query(payload.contract, holder.domain, user_context, holder.adapter)
+        except PermissionDeniedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ContractValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        env_mode: Literal["production", "development"] = (
+            "development" if os.environ.get("NOEMA_SANDBOX_ENV", "production").strip().lower() == "development" else "production"
+        )
+        allow_local = os.environ.get("NOEMA_SANDBOX_ALLOW_LOCAL_DEV", "").strip().lower() in ("1", "true", "yes")
+        policy = SandboxPolicy(env=env_mode, allow_local_dev=allow_local)
+        try:
+            sb_res = run_analysis_code(payload.code, exec_res.rows, policy=policy)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        totals = sb_res.output.get("totals") if isinstance(sb_res.output.get("totals"), dict) else {}
+        verification = (
+            verify_analysis_claims(exec_res.rows, totals, payload.claims).model_dump(mode="json")
+            if payload.claims
+            else None
+        )
+        holder.audit_store.record({
+            "user_id": user_context.user_id,
+            "roles": user_context.roles,
+            "action": "sandbox",
+            "dataset": payload.contract.dataset,
+            "track": sb_res.mode,
+            "sql_text": exec_res.compiled.sql,
+            "row_policies": exec_res.compiled.applied_row_policies,
+            "row_count": exec_res.row_count,
+            "status": "ok" if sb_res.ok else "failed",
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "snapshot_hash": exec_res.snapshot_hash,
+        })
+        return {
+            "snapshot_hash": exec_res.snapshot_hash,
+            "row_count": exec_res.row_count,
+            "sandbox": sb_res.model_dump(mode="json"),
+            "verification": verification,
+        }
 
     @router.post("/docs/extract")
     def extract_and_sanitize_doc(payload: DocExtractRequest) -> dict[str, Any]:

@@ -142,14 +142,8 @@ body {
 }
 
 .topbar-actions .pill select {
-  max-width: 124px;
+  max-width: 175px;
   text-overflow: ellipsis;
-}
-
-@media (min-width: 1380px) {
-  .topbar-actions .pill select {
-    max-width: 175px;
-  }
 }
 
 .icon-btn {
@@ -468,6 +462,17 @@ body {
   z-index: 40;
   display: flex;
   justify-content: flex-end;
+}
+
+.subnav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 .drawer-panel {

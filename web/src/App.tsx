@@ -18,6 +18,7 @@ import {
   type ModelsState,
 } from "./api";
 import { AgentTimeline } from "./components/AgentTimeline";
+import { AuditLogView } from "./components/AuditLogView";
 import { BentoBoard } from "./components/BentoBoard";
 import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -146,9 +147,10 @@ function settle(t: TurnItem, failed = false): TurnItem {
 
 export function App() {
   const [dark, setDark] = useState(false);
-  const [tab, setTab] = useState<
-    "ask" | "board" | "why" | "studio" | "semantic" | "policies" | "calibration"
-  >("ask");
+  const [tab, setTab] = useState<"ask" | "board" | "why" | "admin">("ask");
+  const [adminSubTab, setAdminSubTab] = useState<
+    "studio" | "semantic" | "policies" | "calibration" | "audit"
+  >("studio");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId, setSessionId] = useState(
     () => localStorage.getItem("noema_active_session") || `web-${Math.random().toString(36).slice(2, 8)}`,
@@ -170,7 +172,7 @@ export function App() {
   const [drawerTurnId, setDrawerTurnId] = useState<string | null>(null);
 
   const loadSessions = () => {
-    fetchSessions().then(setSessions).catch(() => {});
+    fetchSessions().then(setSessions).catch(() => { });
   };
 
   const loadMeta = () => {
@@ -202,12 +204,12 @@ export function App() {
   };
 
   const handleTogglePin = async (id: string, nextPinned: boolean) => {
-    await updateSessionMeta(id, { is_pinned: nextPinned }).catch(() => {});
+    await updateSessionMeta(id, { is_pinned: nextPinned }).catch(() => { });
     loadSessions();
   };
 
   const handleDeleteSession = async (id: string) => {
-    await deleteSessionRecord(id).catch(() => {});
+    await deleteSessionRecord(id).catch(() => { });
     if (id === sessionId) handleNewChat();
     loadSessions();
   };
@@ -215,6 +217,9 @@ export function App() {
   const handleRoleSwitch = (roleId: string) => {
     setActiveRole(roleId);
     setActiveUserRole(roleId);
+    if (roleId !== "ADMIN" && tab === "admin") {
+      setTab("ask");
+    }
   };
 
   useEffect(() => {
@@ -228,7 +233,7 @@ export function App() {
             setTurns(detail.turns.map(storedToTurn));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, []);
 
@@ -508,6 +513,7 @@ export function App() {
   const activeDrawerTurn = turns.find((t) => t.id === drawerTurnId) || null;
   const primaryDataset = domain?.datasets[0];
   const starters = domain?.domain === "fresh_supply" ? FRESH_SUPPLY_STARTERS : DEFAULT_STARTERS;
+  const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
 
   return (
     <div className="app-shell">
@@ -543,46 +549,36 @@ export function App() {
           <button className={`nav-tab ${tab === "why" ? "active" : ""}`} onClick={() => setTab("why")}>
             根因调查
           </button>
-          <button
-            className={`nav-tab ${tab === "studio" ? "active" : ""}`}
-            onClick={() => setTab("studio")}
-          >
-            数据接入
-          </button>
-          <button
-            className={`nav-tab ${tab === "semantic" ? "active" : ""}`}
-            onClick={() => setTab("semantic")}
-          >
-            语义建模
-          </button>
-          <button
-            className={`nav-tab ${tab === "policies" ? "active" : ""}`}
-            onClick={() => setTab("policies")}
-          >
-            权限中心
-          </button>
-          <button
-            className={`nav-tab ${tab === "calibration" ? "active" : ""}`}
-            onClick={() => setTab("calibration")}
-          >
-            校准队列
-          </button>
+          {isAdmin && (
+            <button
+              className={`nav-tab ${tab === "admin" ? "active" : ""}`}
+              onClick={() => setTab("admin")}
+            >
+              治理台
+            </button>
+          )}
         </nav>
 
         <div className="topbar-actions">
-          {roles.length > 0 && (
-            <label className="pill" style={{ padding: "0 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
-              <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
-                视角
-              </span>
-              <select value={activeRole} onChange={(e) => handleRoleSwitch(e.target.value)}>
-                {roles.map((r) => (
-                  <option key={r.role_id} value={r.role_id}>
-                    {r.display_name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {modelsState.auth_mode === "jwt" ? (
+            <span className="badge governed" style={{ cursor: "default" }}>
+              <ShieldCheck size={12} /> JWT 鉴权
+            </span>
+          ) : (
+            roles.length > 0 && (
+              <label className="pill" style={{ padding: "0 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
+                <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
+                  视角
+                </span>
+                <select value={activeRole} onChange={(e) => handleRoleSwitch(e.target.value)}>
+                  {roles.map((r) => (
+                    <option key={r.role_id} value={r.role_id}>
+                      {r.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
           )}
           {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
             <label className="pill" style={{ padding: "0 8px" }}>
@@ -621,18 +617,44 @@ export function App() {
           <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
         )}
         {tab === "why" && <WhyPanel dataset={primaryDataset} />}
-        {tab === "studio" && <StudioView onPublished={loadMeta} />}
-        {tab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
-        {tab === "policies" && (
-          <PolicyView
-            dataset={primaryDataset}
-            activeRole={activeRole}
-            onSelectRole={handleRoleSwitch}
-            onRolesChanged={loadMeta}
-            onJumpToAsk={() => setTab("ask")}
-          />
+        {tab === "admin" && isAdmin && (
+          <div>
+            <nav className="subnav-bar" aria-label="数据治理功能切换">
+              {(
+                [
+                  ["studio", "数据接入"],
+                  ["semantic", "语义建模"],
+                  ["policies", "权限中心"],
+                  ["calibration", "校准队列"],
+                  ["audit", "审计报表"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`nav-tab ${adminSubTab === key ? "active" : ""}`}
+                  style={adminSubTab === key ? { background: "var(--surface-subtle)" } : undefined}
+                  onClick={() => setAdminSubTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+
+            {adminSubTab === "studio" && <StudioView onPublished={loadMeta} />}
+            {adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
+            {adminSubTab === "policies" && (
+              <PolicyView
+                dataset={primaryDataset}
+                activeRole={activeRole}
+                onSelectRole={handleRoleSwitch}
+                onRolesChanged={loadMeta}
+                onJumpToAsk={() => setTab("ask")}
+              />
+            )}
+            {adminSubTab === "calibration" && <CalibrationQueueView />}
+            {adminSubTab === "audit" && <AuditLogView />}
+          </div>
         )}
-        {tab === "calibration" && <CalibrationQueueView />}
 
         {tab === "ask" && turns.length === 0 && (
           <section className="hero-empty">
@@ -860,9 +882,17 @@ export function App() {
       <CommandPalette
         open={paletteOpen}
         assets={assets}
+        isAdmin={isAdmin}
         onClose={() => setPaletteOpen(false)}
         onRunQuestion={runQuestion}
-        onSwitchTab={setTab}
+        onSwitchTab={(next) => {
+          if (next === "semantic" || next === "calibration") {
+            setTab("admin");
+            setAdminSubTab(next);
+          } else {
+            setTab(next);
+          }
+        }}
         onToggleTheme={() => setDark((d) => !d)}
       />
 

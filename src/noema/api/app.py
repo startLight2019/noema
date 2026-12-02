@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from noema.adapters.interfaces import AuthProvider
+from noema.adapters.interfaces import AuditSink, AuthProvider
+from noema.adapters.storage.audit_store import SqliteAuditStore
 from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
@@ -76,6 +77,8 @@ def create_app(
     role_store: SqliteRoleAuthStore | None = None,
     datasource_store: SqliteDatasourceStore | None = None,
     session_store: SqliteSessionStore | None = None,
+    audit_store: AuditSink | None = None,
+    auth_mode: Literal["dev", "jwt"] = "dev",
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.4.0")
@@ -84,6 +87,7 @@ def create_app(
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
     ds_store = datasource_store or SqliteDatasourceStore(":memory:")
     s_store = session_store or SqliteSessionStore(":memory:")
+    a_store = audit_store or SqliteAuditStore(":memory:")
     resolver = auth_provider or DynamicRoleAuthProvider(r_store)
     holder = RuntimeHolder(
         orchestrator=orchestrator,
@@ -100,9 +104,15 @@ def create_app(
         role_store=r_store,
         datasource_store=ds_store,
         session_store=s_store,
+        audit_store=a_store,
+        auth_mode=auth_mode,
     )
     holder.pulse_scheduler = PulseScheduler(holder)
     app.state.holder = holder
+
+    @app.exception_handler(PermissionDeniedError)
+    def handle_permission_denied(_request: Request, exc: PermissionDeniedError) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -113,6 +123,7 @@ def create_app(
             "active_model": holder.active_model,
             "dialect": holder.adapter.dialect,
             "datasource": holder.datasource_label,
+            "auth_mode": holder.auth_mode,
         }
 
     @app.get("/api/v1/domain/metrics")
@@ -201,6 +212,19 @@ def create_app(
             )
             holder.orchestrator.sessions[session_id] = next_state
             holder.session_store.update_session_state(session_id, next_state)
+        holder.audit_store.record({
+            "user_id": user_context.user_id,
+            "roles": user_context.roles,
+            "action": "contract_direct",
+            "dataset": contract.dataset,
+            "track": result.compiled.track,
+            "sql_text": result.compiled.sql,
+            "row_policies": result.compiled.applied_row_policies,
+            "row_count": result.row_count,
+            "status": "ok",
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "snapshot_hash": result.snapshot_hash,
+        })
         return result.model_dump(mode="json")
 
     app.include_router(build_governance_router(holder))

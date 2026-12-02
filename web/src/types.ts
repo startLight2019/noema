@@ -348,3 +348,19 @@ export interface SemanticVersionItem {
   note: string;
   created_at: string;
 }
+
+export interface AuditEventItem {
+  id: number;
+  timestamp: string;
+  user_id: string;
+  roles: string;
+  action: string;
+  dataset: string;
+  track: string;
+  sql_text: string;
+  row_policies: string;
+  row_count: number;
+  status: string;
+  duration_ms: number;
+  snapshot_hash: string;
+}

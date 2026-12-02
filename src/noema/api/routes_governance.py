@@ -6,9 +6,11 @@ from typing import Any
 
 import yaml
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
 from noema.api.runtime import RuntimeHolder
+from noema.core.analytics import build_xlsx_workbook_bytes
 from noema.core.models import QueryContract, SemanticDomain
 from noema.core.semantic import dump_semantic_domain
 from noema.core.trusted_assets import GoldenExample
@@ -153,6 +155,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "models": holder.available_models,
             "dialect": holder.adapter.dialect,
             "datasource": holder.datasource_label,
+            "auth_mode": holder.auth_mode,
         }
 
     @router.post("/models/active")
@@ -168,6 +171,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "models": holder.available_models,
             "dialect": holder.adapter.dialect,
             "datasource": holder.datasource_label,
+            "auth_mode": holder.auth_mode,
         }
 
     @router.get("/debug/traces")
@@ -177,5 +181,36 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             item.model_dump(mode="json")
             for item in holder.trace_recorder.list_recent(limit=safe_limit, only_errors=only_errors)
         ]
+
+    @router.get("/audit/logs")
+    def list_audit_logs(
+        limit: int = 100,
+        action: str | None = None,
+        status: str | None = None,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        list_fn = getattr(holder.audit_store, "list_events", None)
+        if not callable(list_fn):
+            return []
+        return [
+            item.model_dump(mode="json")
+            for item in list_fn(limit=limit, action=action or None, status=status or None, user_id=user_id or None)
+        ]
+
+    @router.get("/audit/export")
+    def export_audit_logs(limit: int = 500) -> Response:
+        list_fn = getattr(holder.audit_store, "list_events", None)
+        events = list_fn(limit=limit) if callable(list_fn) else []
+        cols = [
+            "timestamp", "user_id", "roles", "action", "dataset",
+            "track", "row_count", "status", "duration_ms", "row_policies", "snapshot_hash",
+        ]
+        rows = [e.model_dump(mode="json") for e in events]
+        blob = build_xlsx_workbook_bytes(cols, rows, title="Noema Audit Logs")
+        return Response(
+            content=blob,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="noema_audit_logs.xlsx"'},
+        )
 
     return router

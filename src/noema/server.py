@@ -14,8 +14,11 @@ import uvicorn
 import yaml
 from fastapi import FastAPI
 
+from noema.adapters.auth_jwt import build_runtime_auth
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
+from noema.adapters.interfaces import AuditSink, discover_plugins
 from noema.adapters.storage import (
+    SqliteAuditStore,
     SqliteBoardStore,
     SqliteDatasourceStore,
     SqliteGovernanceStore,
@@ -223,6 +226,14 @@ def build_runtime_app(
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
     role_store = SqliteRoleAuthStore(str(active_dir / "noema_roles.db"), domain=domain)
     session_store = SqliteSessionStore(str(active_dir / "noema_sessions.db"))
+    audit_plugins = discover_plugins("noema.audit_sinks")
+    audit_plugin = os.environ.get("NOEMA_AUDIT_PLUGIN", "").strip()
+    audit_store: AuditSink = (
+        audit_plugins[audit_plugin]()
+        if audit_plugin and audit_plugin in audit_plugins
+        else SqliteAuditStore(str(active_dir / "noema_audit.db"))
+    )
+    auth_provider, auth_mode = build_runtime_auth(role_store)
     ds_names = set(domain.dataset_map().keys())
     if not any(r.dataset in ds_names for r in board_store.list_rules()):
         preset_rule = default_pulse_rule(domain)
@@ -232,6 +243,7 @@ def build_runtime_app(
         orchestrator=orchestrator,
         domain=domain,
         adapter=adapter,
+        auth_provider=auth_provider,
         store=store,
         board_store=board_store,
         doc_index=doc_index,
@@ -243,6 +255,8 @@ def build_runtime_app(
         role_store=role_store,
         datasource_store=datasource_store,
         session_store=session_store,
+        audit_store=audit_store,
+        auth_mode=auth_mode,
     )
 
 

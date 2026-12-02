@@ -5,6 +5,7 @@ import type { TrustedAssetItem } from "../types";
 interface Props {
   open: boolean;
   assets: TrustedAssetItem[];
+  isAdmin?: boolean;
   onClose: () => void;
   onRunQuestion: (question: string) => void;
   onSwitchTab: (tab: "ask" | "semantic" | "calibration") => void;
@@ -14,6 +15,7 @@ interface Props {
 export function CommandPalette({
   open,
   assets,
+  isAdmin = true,
   onClose,
   onRunQuestion,
   onSwitchTab,
@@ -91,30 +93,34 @@ export function CommandPalette({
           >
             工作台快捷指令
           </div>
-          <button
-            className="mention-item"
-            onClick={() => {
-              onSwitchTab("semantic");
-              onClose();
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <Command size={13} color="var(--text-muted)" />
-              打开语义模型 YAML 双向编辑器
-            </span>
-          </button>
-          <button
-            className="mention-item"
-            onClick={() => {
-              onSwitchTab("calibration");
-              onClose();
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <CheckSquare size={13} color="var(--text-muted)" />
-              查看点踩校准队列
-            </span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                className="mention-item"
+                onClick={() => {
+                  onSwitchTab("semantic");
+                  onClose();
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <Command size={13} color="var(--text-muted)" />
+                  打开语义模型 YAML 双向编辑器
+                </span>
+              </button>
+              <button
+                className="mention-item"
+                onClick={() => {
+                  onSwitchTab("calibration");
+                  onClose();
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <CheckSquare size={13} color="var(--text-muted)" />
+                  查看点踩校准队列
+                </span>
+              </button>
+            </>
+          )}
           <button
             className="mention-item"
             onClick={() => {
