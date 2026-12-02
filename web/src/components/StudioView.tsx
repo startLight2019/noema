@@ -19,6 +19,7 @@ import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from
 interface Props {
   onPublished: () => void;
   onGoAsk?: () => void;
+  onBusyChange?: (label: string | null) => void;
 }
 
 function isBuiltinDemoDomain(name?: string): boolean {
@@ -36,7 +37,7 @@ function suggestDomainFromDatasource(label: string): string {
   return cleaned;
 }
 
-export function StudioView({ onPublished, onGoAsk }: Props) {
+export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   const [connMode, setConnMode] = useState<"form" | "url">("form");
   const [dbType, setDbType] = useState<"mysql" | "postgres">("mysql");
   const [host, setHost] = useState("127.0.0.1");
@@ -66,7 +67,20 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
   const [docNote, setDocNote] = useState<string | null>(null);
   const [publishedDomain, setPublishedDomain] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [relationBusy, setRelationBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(
+      relationBusy
+        ? "AI关联分析中"
+        : busy === "draft"
+          ? "AI建模中"
+          : busy === "publish"
+            ? "发布中"
+            : null,
+    );
+  }, [relationBusy, busy, onBusyChange]);
 
   const buildUrlForDb = (dbName: string) => {
     const h = host.trim();
@@ -894,6 +908,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
         onSelectTables={(names) =>
           setSelectedTables((prev) => Array.from(new Set([...prev, ...names])))
         }
+        onBusyChange={setRelationBusy}
       />
 
       <section className="turn-card" style={{ marginBottom: 0 }}>

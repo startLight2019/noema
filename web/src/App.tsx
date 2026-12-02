@@ -199,6 +199,8 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [drawerTurnId, setDrawerTurnId] = useState<string | null>(null);
+  const [studioMounted, setStudioMounted] = useState(false);
+  const [studioBusyLabel, setStudioBusyLabel] = useState<string | null>(null);
 
   const loadSessions = () => {
     fetchSessions().then(setSessions).catch(() => { });
@@ -551,6 +553,11 @@ export function App() {
   const primaryDataset = domain?.datasets[0];
   const starters = buildDynamicStarters(domain);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
+  useEffect(() => {
+    if (isAdmin && tab === "admin" && adminSubTab === "studio") {
+      setStudioMounted(true);
+    }
+  }, [isAdmin, tab, adminSubTab]);
   const handleGoHome = () => {
     setTab("ask");
     setDrawerTurnId(null);
@@ -617,6 +624,11 @@ export function App() {
               onClick={() => setTab("admin")}
             >
               治理台
+              {studioBusyLabel && (
+                <span style={{ marginLeft: 4, fontSize: 11, color: "var(--governed)" }}>
+                  · {studioBusyLabel}
+                </span>
+              )}
             </button>
           )}
         </nav>
@@ -721,8 +733,8 @@ export function App() {
           <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
         )}
         {tab === "why" && <WhyPanel dataset={primaryDataset} />}
-        {tab === "admin" && isAdmin && (
-          <div>
+        {isAdmin && (
+          <div style={{ display: tab === "admin" ? "block" : "none" }}>
             <nav className="subnav-bar" aria-label="数据治理功能切换">
               {(
                 [
@@ -741,13 +753,22 @@ export function App() {
                   onClick={() => setAdminSubTab(key)}
                 >
                   {label}
+                  {key === "studio" && studioBusyLabel ? ` · ${studioBusyLabel}` : ""}
                 </button>
               ))}
             </nav>
 
-            {adminSubTab === "studio" && <StudioView onPublished={loadMeta} onGoAsk={() => setTab("ask")} />}
-            {adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
-            {adminSubTab === "policies" && (
+            {studioMounted && (
+              <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
+                <StudioView
+                  onPublished={loadMeta}
+                  onGoAsk={() => setTab("ask")}
+                  onBusyChange={setStudioBusyLabel}
+                />
+              </div>
+            )}
+            {tab === "admin" && adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
+            {tab === "admin" && adminSubTab === "policies" && (
               <PolicyView
                 dataset={primaryDataset}
                 activeRole={activeRole}
@@ -756,9 +777,9 @@ export function App() {
                 onJumpToAsk={() => setTab("ask")}
               />
             )}
-            {adminSubTab === "calibration" && <CalibrationQueueView />}
-            {adminSubTab === "audit" && <AuditLogView />}
-            {adminSubTab === "harness" && <HarnessView />}
+            {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
+            {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
+            {tab === "admin" && adminSubTab === "harness" && <HarnessView />}
           </div>
         )}
 

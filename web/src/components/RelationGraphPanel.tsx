@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckSquare, GitMerge, Sparkles } from "lucide-react";
 import { analyzeStudioRelations, type DiscoveredRelationItem, type RelationAnalyzeResult } from "../api";
 
@@ -8,6 +8,7 @@ interface Props {
   confirmedRelations: DiscoveredRelationItem[];
   onConfirmedChange: (next: DiscoveredRelationItem[]) => void;
   onSelectTables: (tableNames: string[]) => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const EVIDENCE_LABEL: Record<DiscoveredRelationItem["evidence_type"], string> = {
@@ -27,12 +28,17 @@ export function RelationGraphPanel({
   confirmedRelations,
   onConfirmedChange,
   onSelectTables,
+  onBusyChange,
 }: Props) {
   const [result, setResult] = useState<RelationAnalyzeResult | null>(null);
   const [lastScope, setLastScope] = useState<"all" | "selected">("all");
   const [busy, setBusy] = useState<"all" | "selected" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    onBusyChange?.(busy !== null);
+  }, [busy, onBusyChange]);
 
   const runAnalyze = async (tables: string[], mode: "all" | "selected") => {
     const reqId = ++reqSeqRef.current;
