@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import threading
 import time
@@ -17,6 +18,7 @@ from noema.api.runtime import RuntimeHolder
 from noema.core.models import UserContext
 
 _KEEPALIVE_SECONDS = 15.0
+_logger = logging.getLogger("noema.query")
 
 
 def format_sse(event_type: str, payload: dict[str, Any]) -> str:
@@ -61,6 +63,13 @@ def stream_turn(
     question: str,
 ) -> Iterator[str]:
     """Run ``handle_turn`` in a worker thread and yield SSE frames as events happen."""
+    _logger.info(
+        "[QUERY] 收到问数 session=%s user=%s roles=%s question=%r",
+        session_id,
+        user_context.user_id,
+        ",".join(user_context.roles),
+        question,
+    )
     box: queue.Queue[tuple[str, AgUiEvent | None]] = queue.Queue()
     already_sent: set[int] = set()
     outcome: dict[str, Any] = {}
@@ -108,10 +117,24 @@ def stream_turn(
         yield format_sse(event.type, event.payload)
 
     if "error" in outcome:
+        _logger.warning(
+            "[QUERY] 执行失败 session=%s duration=%dms err=%s",
+            session_id,
+            int(outcome.get("duration_ms", 0)),
+            outcome["error"],
+        )
         yield format_sse("RUN_ERROR", {"error": f"服务端执行异常：{outcome['error']}"})
         return
 
     turn: TurnResult = outcome["turn"]
+    _logger.info(
+        "[QUERY] 完成 session=%s source=%s status=%s rows=%d duration=%dms",
+        session_id,
+        turn.source,
+        turn.status,
+        turn.execution.row_count if turn.execution else 0,
+        int(outcome["duration_ms"]),
+    )
     if turn.source != "error":
         holder.session_store.save_turn(session_id, question, turn)
     holder.audit_store.record({

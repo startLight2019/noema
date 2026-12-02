@@ -243,6 +243,10 @@ def build_runtime_app(
         preset_rule = default_pulse_rule(domain)
         if preset_rule is not None:
             board_store.save_rule(preset_rule)
+    logging.getLogger("noema.server").info(
+        "[BOOT] 加载完成 domain=%s datasets=%d datasource=%s(%s) llm=%s(%s) auth=%s",
+        domain.domain, len(domain.datasets), datasource_label, adapter.dialect, llm_mode, active_model, auth_mode,
+    )
     return create_app(
         orchestrator=orchestrator,
         domain=domain,
@@ -275,13 +279,10 @@ def main() -> None:
     app = build_runtime_app()
     holder = app.state.holder
     logging.getLogger("noema.server").info(
-        "Noema 启动: datasource=%s dialect=%s llm_mode=%s active_model=%s",
-        holder.datasource_label,
-        holder.adapter.dialect,
-        holder.llm_mode,
-        holder.active_model,
+        "[BOOT] Noema 启动: url=http://%s:%d domain=%s datasource=%s dialect=%s model=%s",
+        host, port, holder.domain.domain, holder.datasource_label, holder.adapter.dialect, holder.active_model,
     )
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, log_level="info")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Spa
 import {
   activateStudioDatasource,
   deleteStudioDatasource,
+  discoverStudioDatabases,
   extractDocText,
   fetchActiveGlossary,
   fetchSemanticYaml,
@@ -24,6 +25,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
   const [host, setHost] = useState("127.0.0.1");
   const [port, setPort] = useState("3306");
   const [database, setDatabase] = useState("");
+  const [discoveredDatabases, setDiscoveredDatabases] = useState<string[]>([]);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [dsName, setDsName] = useState("");
@@ -48,10 +50,9 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const resolveConnectionUrl = () => {
-    if (connMode === "url") return dsUrl.trim();
+  const buildUrlForDb = (dbName: string) => {
     const h = host.trim();
-    const db = database.trim();
+    const db = dbName.trim();
     const u = username.trim();
     if (!h || !db || !u) return "";
     const p = port.trim() ? `:${port.trim()}` : "";
@@ -61,8 +62,14 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       : `postgresql+psycopg://${auth}@${h}${p}/${db}`;
   };
 
+  const resolveConnectionUrl = () => {
+    if (connMode === "url") return dsUrl.trim();
+    return buildUrlForDb(database);
+  };
+
   const handleDbTypeChange = (nextType: "mysql" | "postgres") => {
     setDbType(nextType);
+    setDiscoveredDatabases([]);
     setPort((prev) => {
       if (!prev || prev === "3306" || prev === "5432") {
         return nextType === "mysql" ? "3306" : "5432";
@@ -118,6 +125,53 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       .catch(() => {});
   }, []);
 
+  const handleDiscoverDatabases = async () => {
+    if (!host.trim() || !username.trim()) {
+      setNotice({ ok: false, text: "请先填写主机地址与只读用户名后再连接数据库服务器。" });
+      return;
+    }
+    setBusy("discover");
+    setNotice(null);
+    try {
+      const parsedPort = port.trim() ? Number(port.trim()) : undefined;
+      const res = await discoverStudioDatabases({
+        dialect: dbType,
+        host: host.trim(),
+        port: parsedPort && Number.isFinite(parsedPort) ? parsedPort : undefined,
+        username: username.trim(),
+        password,
+      });
+      setDiscoveredDatabases(res.databases);
+      if (res.databases.length > 0) {
+        const picked = res.databases.includes(database) ? database : res.databases[0];
+        setDatabase(picked);
+        const url = buildUrlForDb(picked);
+        if (url) {
+          await probe(url, true);
+        }
+        setNotice({
+          ok: true,
+          text: `已连接服务器，发现 ${res.databases.length} 个业务数据库，请在下方下拉选择数据库并勾选业务表（当前已预览：${picked}）。`,
+        });
+      } else {
+        setDatabase("");
+        setNotice({ ok: false, text: "已连接服务器，但当前账号下未发现可访问的业务数据库。" });
+      }
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "连接数据库服务器失败" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDatabasePick = async (nextDb: string) => {
+    setDatabase(nextDb);
+    const url = buildUrlForDb(nextDb);
+    if (url) {
+      await probe(url, true);
+    }
+  };
+
   const handleProbeCustom = async () => {
     const resolved = resolveConnectionUrl();
     if (!resolved) {
@@ -154,6 +208,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       setDsUrl("");
       setDsName("");
       setDatabase("");
+      setDiscoveredDatabases([]);
       setUsername("");
       setPassword("");
       setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
@@ -372,9 +427,17 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
         </div>
 
         {connMode === "form" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "150px 1fr 1.6fr 90px", gap: 8 }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleDiscoverDatabases();
+            }}
+            style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "130px 1.2fr 84px 1fr 1fr auto", gap: 8, alignItems: "center" }}>
               <select
+                id="ds-dialect"
+                name="dialect"
                 value={dbType}
                 onChange={(e) => handleDbTypeChange(e.target.value as "mysql" | "postgres")}
                 aria-label="数据库类型"
@@ -391,22 +454,15 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 <option value="postgres">PostgreSQL</option>
               </select>
               <input
-                value={dsName}
-                onChange={(e) => setDsName(e.target.value)}
-                placeholder="连接别名（如 零售生产库）"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
-              <input
+                id="ds-host"
+                name="host"
                 value={host}
-                onChange={(e) => setHost(e.target.value)}
+                onChange={(e) => {
+                  setHost(e.target.value);
+                  setDiscoveredDatabases([]);
+                }}
                 placeholder="主机地址（如 127.0.0.1）"
+                autoComplete="off"
                 className="mono"
                 style={{
                   padding: "7px 10px",
@@ -418,25 +474,12 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 }}
               />
               <input
+                id="ds-port"
+                name="port"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 placeholder="端口"
-                className="mono"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto auto", gap: 8, alignItems: "center" }}>
-              <input
-                value={database}
-                onChange={(e) => setDatabase(e.target.value)}
-                placeholder="数据库名（Schema / DB）"
+                autoComplete="off"
                 className="mono"
                 style={{
                   padding: "7px 10px",
@@ -448,9 +491,15 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 }}
               />
               <input
+                id="ds-username"
+                name="username"
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  setDiscoveredDatabases([]);
+                }}
                 placeholder="只读用户名"
+                autoComplete="username"
                 className="mono"
                 style={{
                   padding: "7px 10px",
@@ -462,10 +511,81 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 }}
               />
               <input
+                id="ds-password"
+                name="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="密码（加密存储）"
+                autoComplete="current-password"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                type="submit"
+                className="send-btn"
+                disabled={busy !== null}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                {busy === "discover" ? "连接中…" : "连接并列出数据库"}
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto auto", gap: 8, alignItems: "center" }}>
+              {discoveredDatabases.length > 0 ? (
+                <select
+                  id="ds-database"
+                  name="database"
+                  value={database}
+                  onChange={(e) => handleDatabasePick(e.target.value)}
+                  aria-label="选择业务数据库"
+                  className="mono"
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--governed)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 12,
+                  }}
+                >
+                  {discoveredDatabases.map((dbName) => (
+                    <option key={dbName} value={dbName}>
+                      {dbName}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="ds-database"
+                  name="database"
+                  value={database}
+                  onChange={(e) => setDatabase(e.target.value)}
+                  placeholder="数据库名（填上方连接信息点「连接并列出数据库」即可下拉选库）"
+                  autoComplete="off"
+                  className="mono"
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 12,
+                  }}
+                />
+              )}
+              <input
+                id="ds-name"
+                name="ds_name"
+                value={dsName}
+                onChange={(e) => setDsName(e.target.value)}
+                placeholder="连接别名（可选，默认用库名）"
+                autoComplete="off"
                 style={{
                   padding: "7px 10px",
                   borderRadius: 8,
@@ -482,7 +602,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 disabled={busy !== null}
                 style={{ whiteSpace: "nowrap" }}
               >
-                测试连接并拉取表
+                测试并拉取表
               </button>
               <button
                 type="button"
@@ -494,10 +614,12 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                 保存并设为当前库
               </button>
             </div>
-          </div>
+          </form>
         ) : (
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             <input
+              id="ds-url-name"
+              name="ds_url_name"
               value={dsName}
               onChange={(e) => setDsName(e.target.value)}
               placeholder="名称（可选，如 零售正式库）"
@@ -512,6 +634,8 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
               }}
             />
             <input
+              id="ds-url-input"
+              name="ds_url"
               value={dsUrl}
               onChange={(e) => setDsUrl(e.target.value)}
               placeholder="输入只读连接串，如 mysql+pymysql://user:pass@127.0.0.1:3306/db"
@@ -528,7 +652,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
               }}
             />
             <button type="button" className="icon-btn" onClick={handleProbeCustom} disabled={busy !== null}>
-              测试连接并拉取表
+              测试并拉取表
             </button>
             <button type="button" className="send-btn" onClick={handleActivate} disabled={!activeConnectionUrl || busy !== null}>
               保存并设为当前库
@@ -599,6 +723,8 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
           }}
         >
           <input
+            id="studio-table-filter"
+            name="table_filter"
             value={tableFilter}
             onChange={(e) => setTableFilter(e.target.value)}
             placeholder="搜索表名或表注释过滤…"
@@ -674,6 +800,8 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
                   >
                     <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input
+                        id={`tbl-chk-${t.name}`}
+                        name="selected_table"
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleTable(t.name)}

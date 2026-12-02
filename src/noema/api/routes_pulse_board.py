@@ -69,6 +69,8 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
                     item["execution"] = res.model_dump(mode="json")
                 except (PermissionDeniedError, ContractValidationError) as exc:
                     item["error"] = str(exc)
+                except Exception as exc:  # noqa: BLE001 - isolate single card execution failure
+                    item["error"] = f"实时查询失败：{exc}"
             output.append(item)
         return output
 

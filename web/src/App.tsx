@@ -81,7 +81,7 @@ const FRESH_SUPPLY_STARTERS = [
 ];
 
 function buildDynamicStarters(domain: SemanticDomainMeta | null): string[] {
-  if (!domain || domain.domain === "sales_demo") return DEFAULT_STARTERS;
+  if (!domain || domain.domain === "sales" || domain.domain === "sales_demo") return DEFAULT_STARTERS;
   if (domain.domain === "fresh_supply") return FRESH_SUPPLY_STARTERS;
   const ds = domain.datasets[0];
   if (!ds || ds.metrics.length === 0) return DEFAULT_STARTERS;
@@ -97,6 +97,13 @@ function buildDynamicStarters(domain: SemanticDomainMeta | null): string[] {
   if (d2) out.push(`各${d2}的${m1}分布`);
   if (out.length === 0) out.push(`统计全量${m1}`);
   return Array.from(new Set(out)).slice(0, 4);
+}
+
+function formatDomainDisplay(domain: SemanticDomainMeta | null): string {
+  if (!domain) return "加载中";
+  if (domain.domain === "sales" || domain.domain === "sales_demo") return "演示工作区";
+  if (domain.domain === "fresh_supply") return "生鲜供应链";
+  return domain.domain;
 }
 
 function errorBadgeText(err?: ErrorDetail | null): string {
@@ -246,17 +253,25 @@ export function App() {
 
   useEffect(() => {
     localStorage.setItem("noema_active_session", sessionId);
-    loadMeta();
+    fetchDomainMetrics().then(setDomain).catch(() => { });
+    fetchTrustedAssets().then(setAssets).catch(() => { });
+    fetchModels().then(setModelsState).catch(() => { });
+    fetchRoles().then(setRoles).catch(() => { });
     const savedId = localStorage.getItem("noema_active_session");
-    if (savedId) {
-      fetchSessionDetail(savedId)
-        .then((detail) => {
-          if (detail.turns.length > 0) {
-            setTurns(detail.turns.map(storedToTurn));
-          }
-        })
-        .catch(() => { });
-    }
+    fetchSessions()
+      .then((list) => {
+        setSessions(list);
+        if (savedId && list.some((s) => s.id === savedId)) {
+          fetchSessionDetail(savedId)
+            .then((detail) => {
+              if (detail.turns.length > 0) {
+                setTurns(detail.turns.map(storedToTurn));
+              }
+            })
+            .catch(() => { });
+        }
+      })
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -536,6 +551,12 @@ export function App() {
   const primaryDataset = domain?.datasets[0];
   const starters = buildDynamicStarters(domain);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
+  const handleGoHome = () => {
+    setTab("ask");
+    setDrawerTurnId(null);
+    setHistoryOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div className="app-shell">
@@ -552,12 +573,31 @@ export function App() {
           >
             <History size={13} /> 历史
           </button>
-          <span className="brand-title">Noema</span>
+          <button
+            type="button"
+            className="brand-title"
+            style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
+            title="返回问数台首页"
+            onClick={handleGoHome}
+          >
+            Noema
+          </button>
           <span
             className="brand-sub"
-            title={`格物问数 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+            style={isAdmin ? { cursor: "pointer" } : undefined}
+            title={
+              isAdmin
+                ? `点击前往数据接入与建模 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`
+                : `格物问数 · ${formatDomainDisplay(domain)}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`
+            }
+            onClick={() => {
+              if (isAdmin) {
+                setTab("admin");
+                setAdminSubTab("studio");
+              }
+            }}
           >
-            格物问数 · {domain?.domain || "loading"}
+            格物问数 · {formatDomainDisplay(domain)}
           </span>
         </div>
 
@@ -588,16 +628,29 @@ export function App() {
             </span>
           ) : (
             roles.length > 0 && (
-              <label className="pill" style={{ padding: "0 8px" }} title="切换当前问数角色视角，实时验证权限与RLS">
+              <label className="pill" style={{ padding: "0 8px" }} title="切换或自定义当前问数角色视角，实时验证权限与RLS">
                 <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
                   视角
                 </span>
-                <select value={activeRole} onChange={(e) => handleRoleSwitch(e.target.value)}>
+                <select
+                  id="role-switcher"
+                  name="role_switcher"
+                  value={activeRole}
+                  onChange={(e) => {
+                    if (e.target.value === "__MANAGE_ROLES__") {
+                      setTab("admin");
+                      setAdminSubTab("policies");
+                      return;
+                    }
+                    handleRoleSwitch(e.target.value);
+                  }}
+                >
                   {roles.map((r) => (
                     <option key={r.role_id} value={r.role_id}>
                       {r.display_name}
                     </option>
                   ))}
+                  {isAdmin && <option value="__MANAGE_ROLES__">＋ 自定义 / 管理视角…</option>}
                 </select>
               </label>
             )
@@ -606,6 +659,8 @@ export function App() {
             <label className="pill" style={{ padding: "0 8px" }}>
               <span style={{ color: "var(--governed)", fontWeight: 600 }}>LLM</span>
               <select
+                id="model-switcher"
+                name="model_switcher"
                 value={modelsState.active_model}
                 onChange={(e) => {
                   switchActiveModel(e.target.value)
@@ -985,6 +1040,8 @@ export function App() {
               }}
             >
               <input
+                id="ask-input"
+                name="ask_input"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"

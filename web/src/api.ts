@@ -539,6 +539,35 @@ export async function fetchRecentTraces(onlyErrors = false): Promise<TraceRecord
   return res.ok ? res.json() : [];
 }
 
+export async function discoverStudioDatabases(payload: {
+  dialect: "mysql" | "postgres";
+  host: string;
+  port?: number;
+  username: string;
+  password: string;
+}): Promise<{ dialect: string; host: string; port: number; databases: string[] }> {
+  const res = await fetch("/api/v1/studio/datasource/databases", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "连接数据库服务器失败");
+  return data;
+}
+
+export interface SystemLogItem {
+  ts: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export async function fetchSystemLogs(limit = 100): Promise<SystemLogItem[]> {
+  const res = await fetch(`/api/v1/system/logs?limit=${limit}`);
+  return res.ok ? res.json() : [];
+}
+
 export async function sendTraceToFeedback(traceId: string): Promise<void> {
   const res = await fetch(`/api/v1/harness/traces/${encodeURIComponent(traceId)}/to-feedback`, {
     method: "POST",

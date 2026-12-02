@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { Download, RefreshCw, ShieldCheck } from "lucide-react";
-import { fetchAuditLogs } from "../api";
+import { Download, RefreshCw, ShieldCheck, Terminal } from "lucide-react";
+import { fetchAuditLogs, fetchSystemLogs, type SystemLogItem } from "../api";
 import type { AuditEventItem } from "../types";
 
 export function AuditLogView() {
+  const [subView, setSubView] = useState<"audit" | "system">("audit");
   const [logs, setLogs] = useState<AuditEventItem[]>([]);
   const [actionFilter, setActionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const [sysLogs, setSysLogs] = useState<SystemLogItem[]>([]);
+  const [sysFilter, setSysFilter] = useState("");
+  const [sysLoading, setSysLoading] = useState(false);
 
   const reload = async () => {
     setLoading(true);
@@ -23,33 +28,151 @@ export function AuditLogView() {
     }
   };
 
+  const reloadSysLogs = async () => {
+    setSysLoading(true);
+    try {
+      const list = await fetchSystemLogs(120);
+      setSysLogs(list);
+    } finally {
+      setSysLoading(false);
+    }
+  };
+
   useEffect(() => {
     reload().catch(() => {});
   }, [actionFilter, statusFilter]);
 
+  useEffect(() => {
+    if (subView === "system") {
+      reloadSysLogs().catch(() => {});
+    }
+  }, [subView]);
+
   const isSuccess = (s: string) => s === "ok" || s === "completed" || s === "succeeded";
   const okCount = logs.filter((l) => isSuccess(l.status)).length;
   const blockedCount = logs.filter((l) => l.status === "denied" || l.status === "failed").length;
+  const filteredSysLogs = sysLogs.filter((item) => {
+    const q = sysFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.message.toLowerCase().includes(q) ||
+      item.logger.toLowerCase().includes(q) ||
+      item.level.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">企业级查询与导出合规审计台</div>
+            <div className="turn-question">
+              {subView === "audit" ? "企业级查询与导出合规审计台" : "系统实时运行日志（服务 / 问数 / HTTP）"}
+            </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-              全量记录每次自然语言问数、交互胶囊重算、沙箱分析与 Excel 导出操作的用户角色、命中行策略与数据快照指纹。
+              {subView === "audit"
+                ? "全量记录每次自然语言问数、交互胶囊重算、沙箱分析与 Excel 导出操作的用户角色、命中行策略与数据快照指纹。"
+                : "实时查看后端服务启动、数据源探测、大模型问数耗时与 HTTP 接口响应日志（与控制台终端同步输出）。"}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="icon-btn" onClick={() => reload()} disabled={loading}>
-              <RefreshCw size={13} /> {loading ? "刷新中…" : "刷新"}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={subView === "audit" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+              onClick={() => setSubView("audit")}
+            >
+              合规审计记录
             </button>
-            <a className="icon-btn" href="/api/v1/audit/export" style={{ textDecoration: "none" }}>
-              <Download size={13} /> 导出审计 Excel
-            </a>
+            <button
+              type="button"
+              className="icon-btn"
+              style={subView === "system" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+              onClick={() => setSubView("system")}
+            >
+              <Terminal size={13} /> 系统实时运行日志
+            </button>
+            {subView === "audit" ? (
+              <>
+                <button className="icon-btn" onClick={() => reload()} disabled={loading}>
+                  <RefreshCw size={13} /> {loading ? "刷新中…" : "刷新"}
+                </button>
+                <a className="icon-btn" href="/api/v1/audit/export" style={{ textDecoration: "none" }}>
+                  <Download size={13} /> 导出审计 Excel
+                </a>
+              </>
+            ) : (
+              <button className="icon-btn" onClick={() => reloadSysLogs()} disabled={sysLoading}>
+                <RefreshCw size={13} /> {sysLoading ? "刷新中…" : "刷新日志"}
+              </button>
+            )}
           </div>
         </div>
+
+        {subView === "system" ? (
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
+              <input
+                id="syslog-filter"
+                name="syslog_filter"
+                value={sysFilter}
+                onChange={(e) => setSysFilter(e.target.value)}
+                placeholder="过滤日志（如 BOOT / QUERY / STUDIO / HTTP）…"
+                style={{
+                  width: 360,
+                  maxWidth: "100%",
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                共展示 {filteredSysLogs.length} 条运行日志
+              </span>
+            </div>
+            {filteredSysLogs.length === 0 ? (
+              <div style={{ textAlign: "center", padding: 24, fontSize: 13, color: "var(--text-muted)" }}>
+                暂无匹配的运行日志，发起问数或探测数据源后将实时记录。
+              </div>
+            ) : (
+              <div style={{ overflowX: "auto", maxHeight: 460, overflowY: "auto" }}>
+                <table className="data-table" style={{ fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: 155 }}>时间</th>
+                      <th style={{ width: 80 }}>级别</th>
+                      <th style={{ width: 135 }}>模块</th>
+                      <th>日志内容</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSysLogs.map((row, idx) => (
+                      <tr key={`${row.ts}-${idx}`}>
+                        <td className="mono">{row.ts}</td>
+                        <td>
+                          <span
+                            className={`badge ${row.level === "WARNING" || row.level === "ERROR" ? "error" : "governed"}`}
+                            style={{ cursor: "default", padding: "2px 7px", fontSize: 11 }}
+                          >
+                            {row.level}
+                          </span>
+                        </td>
+                        <td className="mono">{row.logger}</td>
+                        <td className="mono" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                          {row.message}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
 
         <div className="pills-bar" style={{ justifyContent: "space-between", marginBottom: 14 }}>
           <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
@@ -144,6 +267,8 @@ export function AuditLogView() {
               </tbody>
             </table>
           </div>
+        )}
+          </>
         )}
       </section>
     </div>

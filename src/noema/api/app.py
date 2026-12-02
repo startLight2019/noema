@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -30,7 +30,9 @@ from noema.api.routes_policies import build_policies_router
 from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.routes_sessions import build_sessions_router
 from noema.api.routes_studio import build_studio_router
+from noema.api.routes_studio_db import build_studio_db_router
 from noema.api.runtime import RuntimeHolder
+from noema.api.runtime_logs import install_runtime_logging
 from noema.api.streaming import stream_turn
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
@@ -59,6 +61,10 @@ def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
     @app.get("/", include_in_schema=False)
     def serve_spa_index() -> FileResponse:
         return FileResponse(index_file)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def serve_favicon() -> Response:
+        return Response(status_code=204)
 
 
 def create_app(
@@ -229,11 +235,13 @@ def create_app(
         })
         return result.model_dump(mode="json")
 
+    install_runtime_logging(app)
     app.include_router(build_governance_router(holder))
     app.include_router(build_analysis_router(holder, resolver))
     app.include_router(build_pulse_board_router(holder, resolver))
     app.include_router(build_a2a_router(holder, resolver))
     app.include_router(build_studio_router(holder))
+    app.include_router(build_studio_db_router())
     app.include_router(build_policies_router(holder))
     app.include_router(build_sessions_router(holder))
     app.include_router(build_harness_router(holder))

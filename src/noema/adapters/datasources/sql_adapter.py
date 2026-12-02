@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from decimal import Decimal
 from typing import Any
+from urllib.parse import quote_plus
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
@@ -121,3 +122,34 @@ class SqlAlchemyDatasourceAdapter(DatasourceAdapter):
         sql = query.sql(dialect=self.dialect)
         _, rows = self.execute_read_only(sql)
         return [str(next(iter(row.values()))) for row in rows if row]
+
+
+_MYSQL_SYSTEM_DBS = frozenset({"information_schema", "mysql", "performance_schema", "sys"})
+
+
+def list_server_databases(
+    dialect: Dialect,
+    host: str,
+    port: int | None,
+    username: str,
+    password: str,
+) -> list[str]:
+    """Connect to a MySQL or PostgreSQL server and list non-system business databases."""
+    resolved_port = port or (3306 if dialect == "mysql" else 5432)
+    user_q = quote_plus(username)
+    auth = f"{user_q}:{quote_plus(password)}" if password else user_q
+    if dialect == "mysql":
+        url = f"mysql+pymysql://{auth}@{host}:{resolved_port}/?charset=utf8mb4"
+        sql = "SHOW DATABASES"
+    else:
+        url = f"postgresql+psycopg://{auth}@{host}:{resolved_port}/postgres"
+        sql = "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
+    engine = create_engine(url, pool_pre_ping=True, future=True)
+    try:
+        with engine.connect() as conn:
+            names = [str(row[0]) for row in conn.execute(text(sql)).fetchall()]
+        if dialect == "mysql":
+            return sorted(n for n in names if n.lower() not in _MYSQL_SYSTEM_DBS)
+        return sorted(n for n in names if n)
+    finally:
+        engine.dispose()

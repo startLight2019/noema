@@ -55,12 +55,12 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
   };
 
   const handleNewRole = () => {
-    const dsName = dataset?.name || "sale_detail";
+    const dsName = dataset?.name || "";
     setEditing({
       role_id: `CUSTOM_${Date.now().toString(36).toUpperCase()}`,
       display_name: "新建业务角色",
       description: "自定义数据集与行级权限策略",
-      allowed_datasets: [dsName],
+      allowed_datasets: dsName ? [dsName] : [],
       allow_exploratory_sql: false,
       row_policies: [],
       column_masks: [],
@@ -68,16 +68,19 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
     });
   };
 
-  const dsName = dataset?.name || "sale_detail";
+  const dsName = dataset?.name || "";
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 16 }}>
       <aside className="turn-card" style={{ marginBottom: 0 }}>
-        <div className="turn-header">
+        <div className="turn-header" style={{ marginBottom: 6 }}>
           <strong style={{ fontSize: 14 }}>权限角色列表</strong>
           <button className="icon-btn" onClick={handleNewRole}>
             <Plus size={12} /> 新建
           </button>
+        </div>
+        <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 10 }}>
+          新建或修改的角色会实时同步到顶部「视角」切换器
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {roles.map((r) => (

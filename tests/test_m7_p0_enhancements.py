@@ -228,3 +228,38 @@ def test_custom_published_domain_persists_across_restart(
     res = client.get("/api/v1/semantic/yaml")
     assert res.status_code == 200
     assert res.json()["domain"] == "my_erp"
+
+
+def test_discover_databases_and_runtime_logs_endpoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import noema.api.routes_studio_db as studio_db_mod
+
+    monkeypatch.setattr(
+        studio_db_mod,
+        "list_server_databases",
+        lambda **_kw: ["analytics_dw", "erp_prod"],
+    )
+    app = build_runtime_app(data_dir=tmp_path)
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/studio/datasource/databases",
+        json={
+            "dialect": "mysql",
+            "host": "127.0.0.1",
+            "port": 3306,
+            "username": "readonly",
+            "password": "TopSecretDbPassword!",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["databases"] == ["analytics_dw", "erp_prod"]
+
+    logs_resp = client.get("/api/v1/system/logs?limit=50")
+    assert logs_resp.status_code == 200
+    entries = logs_resp.json()
+    assert len(entries) > 0
+    joined = "\n".join(e["message"] for e in entries)
+    assert "/api/v1/studio/datasource/databases" in joined
+    assert "TopSecretDbPassword!" not in joined
