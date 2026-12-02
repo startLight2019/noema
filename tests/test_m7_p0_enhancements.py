@@ -200,3 +200,31 @@ def test_export_xlsx_endpoint_returns_data_and_audit_metadata(tmp_path: Path) ->
     meta_vals = {meta_ws.cell(r, 1).value: meta_ws.cell(r, 2).value for r in range(2, meta_ws.max_row + 1)}
     assert meta_vals["快照 Hash"] == "sha256:test123"
     assert "ADMIN" in str(meta_vals["操作角色"])
+
+
+def test_custom_published_domain_persists_across_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
+    from noema.core.semantic import dump_semantic_domain
+
+    custom_ds = SemanticDataset(
+        name="erp_orders",
+        datasource="erp_db",
+        table="dws_sales_order",
+        default_time_field="order_dt",
+        dimensions=(DimensionDef(name="region", column="region_name", type="string"),),
+        metrics=(MetricDef(name="amt", label="订单金额", expression="SUM(pay_amount)", additive=True),),
+    )
+    custom_domain = SemanticDomain(version=1, domain="my_erp", datasets=(custom_ds,))
+    store = SqliteGovernanceStore(str(tmp_path / "noema_governance.db"))
+    store.save_semantic_yaml("my_erp", dump_semantic_domain(custom_domain))
+    store.close()
+
+    monkeypatch.delenv("NOEMA_DOMAIN_YAML", raising=False)
+    monkeypatch.delenv("NOEMA_DATASOURCE_URL", raising=False)
+    app = build_runtime_app(data_dir=tmp_path)
+    client = TestClient(app)
+    res = client.get("/api/v1/semantic/yaml")
+    assert res.status_code == 200
+    assert res.json()["domain"] == "my_erp"

@@ -53,77 +53,90 @@ export function OnboardingGuide({
 
   const steps = [
     {
-      id: "ask",
-      title: "1. 用大白话查第一张图（零门槛）",
-      desc: "无需写 SQL，点下方按钮直接问一句；出图后可切换「占比图」、悬停表格「口径ⓘ」看计算公式、点击柱子继续下钻。",
-      actions: (
+      id: "studio",
+      title: "1. 连接你的数据库 & 勾选业务表",
+      desc: "先填入 MySQL / PG 信息并勾选开放给 AI 的表；暂未备库时，也可直接用内置演示库体验。",
+      actions: isAdmin ? (
         <button
           className="send-btn"
           style={{ padding: "6px 12px", fontSize: 12 }}
-          onClick={() => {
-            markDone("ask");
-            onTryAsk(sampleQuestion);
-          }}
-        >
-          <Play size={12} style={{ marginRight: 4, verticalAlign: "-1px" }} />
-          帮我试问一句
-        </button>
-      ),
-    },
-    {
-      id: "studio",
-      title: "2. 零代码接入表与文档防注入",
-      desc: "进入「治理台 → 数据接入」，勾好表后点「填入体验素材」或上传 Word 文档，亲眼看系统如何拦掉恶意删库指令并生成标准口径。",
-      actions: isAdmin ? (
-        <button
-          className="icon-btn"
           onClick={() => {
             markDone("studio");
             onOpenAdmin("studio");
           }}
         >
-          <Sparkles size={12} /> 去体验数据接入
+          <Sparkles size={12} style={{ marginRight: 4, verticalAlign: "-1px" }} />
+          去配置我的数据库与表
         </button>
       ) : (
         <span style={{ fontSize: 11, color: "var(--text-muted)" }}>需管理员视角操作</span>
       ),
     },
     {
-      id: "rls",
-      title: "3. 亲测“千人千面”数据行权限隔离",
-      desc: "切为「区域业务分析师」后，顶部「治理台」会自动隐身，问同一句话系统也只会放行本人管辖区域的数据。",
-      actions:
-        authMode === "jwt" ? (
-          <span style={{ fontSize: 11, color: "var(--governed)" }}>当前为 JWT 生产鉴权模式</span>
-        ) : activeRole === "ADMIN" ? (
-          <button
-            className="icon-btn"
-            onClick={() => {
-              markDone("rls");
-              onSwitchRole("REGIONAL_ANALYST");
-            }}
-          >
-            <Shield size={12} /> 切为分析师体验隔离
-          </button>
-        ) : (
-          <button
-            className="icon-btn"
-            style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
-            onClick={() => {
-              markDone("rls");
-              onSwitchRole("ADMIN");
-            }}
-          >
-            <RotateCcw size={12} /> 恢复管理员视角
-          </button>
-        ),
+      id: "glossary",
+      title: "2. 补充口径（可选）并一键建模发布",
+      desc: "可按表注释全自动生成语义模型，或上传 .docx/.md 业务说明书，自动剥离恶意注入后热发布。",
+      actions: isAdmin ? (
+        <button
+          className="icon-btn"
+          onClick={() => {
+            markDone("glossary");
+            onOpenAdmin("studio");
+          }}
+        >
+          <Sparkles size={12} /> 去生成并发布模型
+        </button>
+      ) : (
+        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>需管理员视角操作</span>
+      ),
+    },
+    {
+      id: "ask",
+      title: "3. 用大白话向你的业务表提第一问",
+      desc: "点下方按钮用自然语言问一句；出图后可切换「占比图」、悬停表头「口径ⓘ」或点击柱子下钻。",
+      actions: (
+        <button
+          className="icon-btn"
+          style={{ borderColor: "var(--governed)", color: "var(--governed)" }}
+          onClick={() => {
+            markDone("ask");
+            onTryAsk(sampleQuestion);
+          }}
+        >
+          <Play size={12} /> 帮我试问一句
+        </button>
+      ),
     },
     {
       id: "ops",
-      title: "4. 盯紧异动看板 & 一键跑安全门禁",
-      desc: "把常看卡片 Pin 到「活看板」开启自动巡检；管理员可在「评测门禁」1 秒跑完 65 题全自动回归测试。",
+      title: "4. 体验行权限隔离 & 看板 / 门禁",
+      desc: "切为「区域业务分析师」体验数据行隔离，也可 Pin 卡片到「活看板」或一键跑 65 题安全门禁。",
       actions: (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {authMode === "jwt" ? (
+            <span style={{ fontSize: 11, color: "var(--governed)" }}>当前为 JWT 生产鉴权模式</span>
+          ) : activeRole === "ADMIN" ? (
+            <button
+              className="icon-btn"
+              onClick={() => {
+                markDone("ops");
+                onSwitchRole("REGIONAL_ANALYST");
+              }}
+            >
+              <Shield size={12} /> 切为分析师体验隔离
+            </button>
+          ) : (
+            <button
+              className="icon-btn"
+              style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+              onClick={() => {
+                markDone("ops");
+                onSwitchRole("ADMIN");
+              }}
+            >
+              <RotateCcw size={12} /> 恢复管理员视角
+            </button>
+          )}
           <button
             className="icon-btn"
             onClick={() => {

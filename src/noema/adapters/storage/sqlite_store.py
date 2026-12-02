@@ -217,6 +217,14 @@ class SqliteGovernanceStore:
         ).fetchone()
         return str(row["yaml_text"]) if row is not None else None
 
+    def load_latest_semantic_yaml(self) -> tuple[str, str] | None:
+        row = self._conn.execute(
+            "SELECT domain, yaml_text FROM semantic_overrides ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        return str(row["domain"]), str(row["yaml_text"])
+
     def save_glossary(self, domain: str, markdown_text: str) -> None:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(

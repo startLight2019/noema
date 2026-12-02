@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Compass, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Compass, Database, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
   executeContractDirect,
@@ -79,6 +79,25 @@ const FRESH_SUPPLY_STARTERS = [
   "各商品大类的销售额和毛利率",
   "看看上个月各业务类型的含税销售额",
 ];
+
+function buildDynamicStarters(domain: SemanticDomainMeta | null): string[] {
+  if (!domain || domain.domain === "sales_demo") return DEFAULT_STARTERS;
+  if (domain.domain === "fresh_supply") return FRESH_SUPPLY_STARTERS;
+  const ds = domain.datasets[0];
+  if (!ds || ds.metrics.length === 0) return DEFAULT_STARTERS;
+  const m1 = ds.metrics[0].label || ds.metrics[0].name;
+  const m2 = ds.metrics[1]?.label || ds.metrics[1]?.name;
+  const dims = ds.dimensions.filter((d) => d.name !== ds.default_time_field);
+  const d1 = dims[0]?.aliases[0] || dims[0]?.name;
+  const d2 = dims[1]?.aliases[0] || dims[1]?.name;
+  const out: string[] = [];
+  if (d1) out.push(`各${d1}的${m1}总览`);
+  if (ds.default_time_field) out.push(`按月看${m1}趋势`);
+  if (d1 && m2) out.push(`按${d1}对比${m1}和${m2}`);
+  if (d2) out.push(`各${d2}的${m1}分布`);
+  if (out.length === 0) out.push(`统计全量${m1}`);
+  return Array.from(new Set(out)).slice(0, 4);
+}
 
 function errorBadgeText(err?: ErrorDetail | null): string {
   if (!err) return "执行异常 · 诊断";
@@ -515,7 +534,7 @@ export function App() {
 
   const activeDrawerTurn = turns.find((t) => t.id === drawerTurnId) || null;
   const primaryDataset = domain?.datasets[0];
-  const starters = domain?.domain === "fresh_supply" ? FRESH_SUPPLY_STARTERS : DEFAULT_STARTERS;
+  const starters = buildDynamicStarters(domain);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
 
   return (
@@ -671,7 +690,7 @@ export function App() {
               ))}
             </nav>
 
-            {adminSubTab === "studio" && <StudioView onPublished={loadMeta} />}
+            {adminSubTab === "studio" && <StudioView onPublished={loadMeta} onGoAsk={() => setTab("ask")} />}
             {adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
             {adminSubTab === "policies" && (
               <PolicyView
@@ -702,20 +721,35 @@ export function App() {
                 </button>
               ))}
             </div>
-            {!guideOpen && (
-              <div style={{ marginTop: 18 }}>
-                <button
-                  className="icon-btn"
-                  style={{
-                    padding: "7px 14px",
-                    borderColor: "var(--governed)",
-                    color: "var(--governed)",
-                    fontWeight: 600,
-                  }}
-                  onClick={() => setGuideOpen(true)}
-                >
-                  <Compass size={13} /> 第一次使用？开启 3 分钟互动上手引导
-                </button>
+            {(isAdmin || !guideOpen) && (
+              <div style={{ marginTop: 18, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                {isAdmin && (
+                  <button
+                    className="send-btn"
+                    style={{ padding: "8px 16px", fontSize: 13 }}
+                    onClick={() => {
+                      setTab("admin");
+                      setAdminSubTab("studio");
+                    }}
+                  >
+                    <Database size={13} style={{ marginRight: 6, verticalAlign: "-2px" }} />
+                    接入我的数据库与表
+                  </button>
+                )}
+                {!guideOpen && (
+                  <button
+                    className="icon-btn"
+                    style={{
+                      padding: "8px 14px",
+                      borderColor: "var(--governed)",
+                      color: "var(--governed)",
+                      fontWeight: 600,
+                    }}
+                    onClick={() => setGuideOpen(true)}
+                  >
+                    <Compass size={13} /> 3 分钟互动上手引导
+                  </button>
+                )}
               </div>
             )}
           </section>

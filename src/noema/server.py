@@ -196,11 +196,15 @@ def build_runtime_app(
     load_dotenv(env_path if env_path is not None else (_ROOT / ".env"))
     active_dir = data_dir or (_ROOT / "data")
     domain_path = Path(os.environ.get("NOEMA_DOMAIN_YAML", str(_DEMO_YAML)))
-    domain = load_semantic_domain(domain_path)
     store = SqliteGovernanceStore(str(active_dir / "noema_governance.db"))
-    override_yaml = store.load_semantic_yaml(domain.domain)
-    if override_yaml:
-        domain = SemanticDomain.model_validate(yaml.safe_load(override_yaml))
+    latest_semantic = store.load_latest_semantic_yaml()
+    if latest_semantic is not None:
+        domain = SemanticDomain.model_validate(yaml.safe_load(latest_semantic[1]))
+    else:
+        domain = load_semantic_domain(domain_path)
+        override_yaml = store.load_semantic_yaml(domain.domain)
+        if override_yaml:
+            domain = SemanticDomain.model_validate(yaml.safe_load(override_yaml))
 
     knowledge = build_default_knowledge(domain)
     promoted = store.list_promoted_examples()

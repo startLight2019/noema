@@ -15,15 +15,24 @@ import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from
 
 interface Props {
   onPublished: () => void;
+  onGoAsk?: () => void;
 }
 
-export function StudioView({ onPublished }: Props) {
+export function StudioView({ onPublished, onGoAsk }: Props) {
+  const [connMode, setConnMode] = useState<"form" | "url">("form");
+  const [dbType, setDbType] = useState<"mysql" | "postgres">("mysql");
+  const [host, setHost] = useState("127.0.0.1");
+  const [port, setPort] = useState("3306");
+  const [database, setDatabase] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [dsName, setDsName] = useState("");
   const [dsUrl, setDsUrl] = useState("");
   const [profiles, setProfiles] = useState<DatasourceProfileItem[]>([]);
   const [activeLabel, setActiveLabel] = useState("");
   const [dialect, setDialect] = useState("");
   const [tables, setTables] = useState<StudioTableMeta[]>([]);
+  const [tableFilter, setTableFilter] = useState("");
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [previewTable, setPreviewTable] = useState<StudioTableMeta | null>(null);
   const [domainName, setDomainName] = useState("custom_domain");
@@ -35,24 +44,57 @@ export function StudioView({ onPublished }: Props) {
   const [showDiff, setShowDiff] = useState(false);
   const [glossaryMd, setGlossaryMd] = useState("");
   const [docNote, setDocNote] = useState<string | null>(null);
+  const [publishedDomain, setPublishedDomain] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const probe = async (urlOverride?: string) => {
+  const resolveConnectionUrl = () => {
+    if (connMode === "url") return dsUrl.trim();
+    const h = host.trim();
+    const db = database.trim();
+    const u = username.trim();
+    if (!h || !db || !u) return "";
+    const p = port.trim() ? `:${port.trim()}` : "";
+    const auth = password ? `${encodeURIComponent(u)}:${encodeURIComponent(password)}` : encodeURIComponent(u);
+    return dbType === "mysql"
+      ? `mysql+pymysql://${auth}@${h}${p}/${db}?charset=utf8mb4`
+      : `postgresql+psycopg://${auth}@${h}${p}/${db}`;
+  };
+
+  const handleDbTypeChange = (nextType: "mysql" | "postgres") => {
+    setDbType(nextType);
+    setPort((prev) => {
+      if (!prev || prev === "3306" || prev === "5432") {
+        return nextType === "mysql" ? "3306" : "5432";
+      }
+      return prev;
+    });
+  };
+
+  const probe = async (urlOverride?: string, resetSelection = false) => {
     setBusy("probe");
     setNotice(null);
     try {
-      const res = await inspectStudioDatasource({ url: urlOverride ?? dsUrl });
+      const targetUrl = urlOverride !== undefined ? urlOverride : resolveConnectionUrl();
+      const res = await inspectStudioDatasource({ url: targetUrl });
       setActiveLabel(res.datasource);
       setDialect(res.dialect);
       setTables(res.tables);
-      if (res.tables.length > 0) {
-        const defaultTbl =
-          res.tables.find((t) => t.name === "ads_sale_detail") ||
-          res.tables.find((t) => t.name === "dws_sales_order") ||
-          res.tables[0];
-        setSelectedTables((prev) => (prev.length > 0 ? prev : [defaultTbl.name]));
-        setPreviewTable(defaultTbl);
+      const validSet = new Set(res.tables.map((t) => t.name));
+      if (resetSelection) {
+        setSelectedTables(res.tables.length > 0 ? [res.tables[0].name] : []);
+        setPreviewTable(res.tables[0] ?? null);
+      } else {
+        setSelectedTables((prev) => {
+          const kept = prev.filter((name) => validSet.has(name));
+          if (kept.length > 0) return kept;
+          return res.tables.length > 0 ? [res.tables[0].name] : [];
+        });
+        setPreviewTable((prev) =>
+          prev && validSet.has(prev.name)
+            ? res.tables.find((t) => t.name === prev.name) ?? null
+            : res.tables[0] ?? null,
+        );
       }
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : "探测失败" });
@@ -76,20 +118,47 @@ export function StudioView({ onPublished }: Props) {
       .catch(() => {});
   }, []);
 
+  const handleProbeCustom = async () => {
+    const resolved = resolveConnectionUrl();
+    if (!resolved) {
+      setNotice({
+        ok: false,
+        text:
+          connMode === "form"
+            ? "请填写完整的主机、端口、数据库名和用户名后再测试连接，或点击「刷新当前库表」。"
+            : "请先输入完整的数据库连接串后再测试，或点击「刷新当前库表」。",
+      });
+      return;
+    }
+    await probe(resolved, true);
+  };
+
   const handleActivate = async () => {
-    if (!dsUrl.trim()) return;
+    const resolved = resolveConnectionUrl();
+    if (!resolved) {
+      setNotice({
+        ok: false,
+        text: connMode === "form" ? "请先填写完整主机、数据库名和用户名。" : "请先输入只读数据库连接串。",
+      });
+      return;
+    }
     setBusy("activate");
     setNotice(null);
+    setPublishedDomain(null);
     try {
-      const res = await activateStudioDatasource({ url: dsUrl, name: dsName });
+      const res = await activateStudioDatasource({ url: resolved, name: dsName });
       setNotice({
         ok: true,
-        text: `已加密保存并热切换数据源至 ${res.datasource}（共 ${res.table_count} 张表）。`,
+        text: `已加密保存并热切换数据源至 ${res.datasource}（共 ${res.table_count} 张表），请在下表勾选要开放建模的表。`,
       });
       setDsUrl("");
       setDsName("");
+      setDatabase("");
+      setUsername("");
+      setPassword("");
+      setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
       loadProfiles();
-      await probe("");
+      await probe("", true);
       onPublished();
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
@@ -101,14 +170,16 @@ export function StudioView({ onPublished }: Props) {
   const handleActivateSaved = async (profileId: string) => {
     setBusy("activate");
     setNotice(null);
+    setPublishedDomain(null);
     try {
       const res = await activateStudioDatasource({ profile_id: profileId });
       setNotice({
         ok: true,
-        text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表）。`,
+        text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表），请核对勾选要建模的表。`,
       });
+      setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
       loadProfiles();
-      await probe("");
+      await probe("", true);
       onPublished();
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
@@ -192,7 +263,7 @@ export function StudioView({ onPublished }: Props) {
         datasource_name: activeLabel.split("/").pop() || "custom_db",
         raw_doc_text: rawDocText,
         doc_filename: docFilename,
-        datasource_url: dsUrl,
+        datasource_url: resolveConnectionUrl(),
       });
       setDraft(res);
       setYamlText(res.yaml_text);
@@ -215,6 +286,7 @@ export function StudioView({ onPublished }: Props) {
     setNotice(null);
     try {
       const res = await publishModelingDraft({ yaml_text: yamlText, glossary_md: glossaryMd });
+      setPublishedDomain(res.domain);
       setNotice({
         ok: true,
         text: `已通过门禁校验并热发布语义域「${res.domain}」与业务词典，问数台与权限默认角色已同步刷新！`,
@@ -233,6 +305,13 @@ export function StudioView({ onPublished }: Props) {
     );
   };
 
+  const filteredTables = tables.filter((t) => {
+    const q = tableFilter.trim().toLowerCase();
+    if (!q) return true;
+    return t.name.toLowerCase().includes(q) || (t.comment || "").toLowerCase().includes(q);
+  });
+  const activeConnectionUrl = resolveConnectionUrl();
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {notice && (
@@ -245,9 +324,19 @@ export function StudioView({ onPublished }: Props) {
             background: notice.ok ? "var(--governed-soft)" : "var(--accent-soft)",
             color: notice.ok ? "var(--governed)" : "var(--accent)",
             fontSize: 13,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
           }}
         >
-          {notice.text}
+          <span>{notice.text}</span>
+          {publishedDomain && notice.ok && onGoAsk && (
+            <button type="button" className="send-btn" style={{ padding: "5px 12px", fontSize: 12 }} onClick={onGoAsk}>
+              立即去问数台向新表提问 →
+            </button>
+          )}
         </div>
       )}
 
@@ -256,49 +345,196 @@ export function StudioView({ onPublished }: Props) {
           <div>
             <div className="turn-question">1. 数据源自定义接入与物理选表</div>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-              当前活跃：<span className="mono">{activeLabel || "加载中…"}</span>（{dialect || "-"}）。支持输入 MySQL / PG 只读连接串探测表结构并热切换。
+              当前活跃：<span className="mono">{activeLabel || "加载中…"}</span>（{dialect || "-"}）。支持按表单填写 MySQL / PostgreSQL 信息或切换连接串探测表结构并热切换。
             </div>
           </div>
-          <button className="icon-btn" onClick={() => probe()} disabled={busy !== null}>
-            <Database size={13} /> {busy === "probe" ? "探测中…" : "探测表清单"}
-          </button>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={connMode === "form" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+              onClick={() => setConnMode("form")}
+            >
+              表单配置（推荐）
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={connMode === "url" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+              onClick={() => setConnMode("url")}
+            >
+              连接串模式
+            </button>
+            <button type="button" className="icon-btn" onClick={() => probe("", false)} disabled={busy !== null}>
+              <Database size={13} /> {busy === "probe" ? "探测中…" : "刷新当前库表"}
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-          <input
-            value={dsName}
-            onChange={(e) => setDsName(e.target.value)}
-            placeholder="名称（可选，如 零售正式库）"
-            style={{
-              flex: "0 0 220px",
-              padding: "8px 10px",
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              fontSize: 12,
-            }}
-          />
-          <input
-            value={dsUrl}
-            onChange={(e) => setDsUrl(e.target.value)}
-            placeholder="留空探测当前库，或输入只读连接串如 mysql+pymysql://user:pass@127.0.0.1:3306/db"
-            className="mono"
-            style={{
-              flex: 1,
-              minWidth: 260,
-              padding: "8px 10px",
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              fontSize: 12,
-            }}
-          />
-          <button className="icon-btn" onClick={handleActivate} disabled={!dsUrl.trim() || busy !== null}>
-            保存并设为当前库
-          </button>
-        </div>
+        {connMode === "form" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "150px 1fr 1.6fr 90px", gap: 8 }}>
+              <select
+                value={dbType}
+                onChange={(e) => handleDbTypeChange(e.target.value as "mysql" | "postgres")}
+                aria-label="数据库类型"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              >
+                <option value="mysql">MySQL</option>
+                <option value="postgres">PostgreSQL</option>
+              </select>
+              <input
+                value={dsName}
+                onChange={(e) => setDsName(e.target.value)}
+                placeholder="连接别名（如 零售生产库）"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <input
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                placeholder="主机地址（如 127.0.0.1）"
+                className="mono"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <input
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                placeholder="端口"
+                className="mono"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto auto", gap: 8, alignItems: "center" }}>
+              <input
+                value={database}
+                onChange={(e) => setDatabase(e.target.value)}
+                placeholder="数据库名（Schema / DB）"
+                className="mono"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="只读用户名"
+                className="mono"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="密码（加密存储）"
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={handleProbeCustom}
+                disabled={busy !== null}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                测试连接并拉取表
+              </button>
+              <button
+                type="button"
+                className="send-btn"
+                onClick={handleActivate}
+                disabled={!activeConnectionUrl || busy !== null}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                保存并设为当前库
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <input
+              value={dsName}
+              onChange={(e) => setDsName(e.target.value)}
+              placeholder="名称（可选，如 零售正式库）"
+              style={{
+                flex: "0 0 200px",
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+                fontSize: 12,
+              }}
+            />
+            <input
+              value={dsUrl}
+              onChange={(e) => setDsUrl(e.target.value)}
+              placeholder="输入只读连接串，如 mysql+pymysql://user:pass@127.0.0.1:3306/db"
+              className="mono"
+              style={{
+                flex: 1,
+                minWidth: 260,
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--border)",
+                background: "var(--bg)",
+                color: "var(--text)",
+                fontSize: 12,
+              }}
+            />
+            <button type="button" className="icon-btn" onClick={handleProbeCustom} disabled={busy !== null}>
+              测试连接并拉取表
+            </button>
+            <button type="button" className="send-btn" onClick={handleActivate} disabled={!activeConnectionUrl || busy !== null}>
+              保存并设为当前库
+            </button>
+          </div>
+        )}
 
         {profiles.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
@@ -352,6 +588,57 @@ export function StudioView({ onPublished }: Props) {
           </div>
         )}
 
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginBottom: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <input
+            value={tableFilter}
+            onChange={(e) => setTableFilter(e.target.value)}
+            placeholder="搜索表名或表注释过滤…"
+            style={{
+              width: 240,
+              padding: "5px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg)",
+              color: "var(--text)",
+              fontSize: 12,
+            }}
+          />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-muted)" }}>
+            <span>
+              已选 {selectedTables.length} / {tables.length} 张表
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ padding: "3px 8px", fontSize: 11 }}
+              onClick={() =>
+                setSelectedTables((prev) => Array.from(new Set([...prev, ...filteredTables.map((t) => t.name)])))
+              }
+              disabled={filteredTables.length === 0}
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ padding: "3px 8px", fontSize: 11 }}
+              onClick={() => setSelectedTables([])}
+              disabled={selectedTables.length === 0}
+            >
+              清空
+            </button>
+          </div>
+        </div>
+
         <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 1fr) 1.5fr", gap: 12 }}>
           <div
             style={{
@@ -362,37 +649,43 @@ export function StudioView({ onPublished }: Props) {
               padding: 8,
             }}
           >
-            {tables.map((t) => {
-              const checked = selectedTables.includes(t.name);
-              return (
-                <div
-                  key={t.name}
-                  onClick={() => setPreviewTable(t)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                    background: previewTable?.name === t.name ? "var(--surface-subtle)" : undefined,
-                    fontSize: 12,
-                  }}
-                >
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleTable(t.name)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                    <span className="mono">{t.name}</span>
-                  </label>
-                  <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{t.column_count} 列</span>
-                </div>
-              );
-            })}
+            {filteredTables.length === 0 ? (
+              <div style={{ fontSize: 12, color: "var(--text-muted)", padding: 8 }}>
+                {tables.length === 0 ? "暂未探测到可用数据表" : "未找到匹配的物理表"}
+              </div>
+            ) : (
+              filteredTables.map((t) => {
+                const checked = selectedTables.includes(t.name);
+                return (
+                  <div
+                    key={t.name}
+                    onClick={() => setPreviewTable(t)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "6px 8px",
+                      borderRadius: 6,
+                      cursor: "pointer",
+                      background: previewTable?.name === t.name ? "var(--surface-subtle)" : undefined,
+                      fontSize: 12,
+                    }}
+                  >
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTable(t.name)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <span className="mono">{t.name}</span>
+                    </label>
+                    <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{t.column_count} 列</span>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           <div
