@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckSquare, GitMerge, Sparkles } from "lucide-react";
 import { analyzeStudioRelations, type DiscoveredRelationItem, type RelationAnalyzeResult } from "../api";
 
@@ -29,24 +29,34 @@ export function RelationGraphPanel({
   onSelectTables,
 }: Props) {
   const [result, setResult] = useState<RelationAnalyzeResult | null>(null);
+  const [lastScope, setLastScope] = useState<"all" | "selected">("all");
   const [busy, setBusy] = useState<"all" | "selected" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   const runAnalyze = async (tables: string[], mode: "all" | "selected") => {
+    const reqId = ++reqSeqRef.current;
     setBusy(mode);
+    setLastScope(mode);
     setError(null);
+    setResult(null);
+    onConfirmedChange([]);
     try {
       const res = await analyzeStudioRelations({
         tables,
         datasource_url: datasourceUrl,
         verify_overlap: true,
       });
+      if (reqId !== reqSeqRef.current) return;
       setResult(res);
       onConfirmedChange(res.relations.filter((r) => r.confidence >= 0.75));
     } catch (err) {
+      if (reqId !== reqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "表关联探测失败");
     } finally {
-      setBusy(null);
+      if (reqId === reqSeqRef.current) {
+        setBusy(null);
+      }
     }
   };
 
@@ -153,6 +163,12 @@ export function RelationGraphPanel({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span
+                className="badge exploratory"
+                style={{ cursor: "default", padding: "2px 8px", fontSize: 11 }}
+              >
+                {lastScope === "all" ? "全库分析" : "已勾选表分析"}
+              </span>
               <span
                 className={`badge ${result.used_llm ? "governed" : "exploratory"}`}
                 style={{ cursor: "default", padding: "2px 8px", fontSize: 11 }}

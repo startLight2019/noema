@@ -21,6 +21,21 @@ interface Props {
   onGoAsk?: () => void;
 }
 
+function isBuiltinDemoDomain(name?: string): boolean {
+  return !name || name === "sales" || name === "sales_demo";
+}
+
+function suggestDomainFromDatasource(label: string): string {
+  const tail = label.split("/").pop()?.trim() || "";
+  if (!tail || tail.includes("demo_sales.db")) return "custom_domain";
+  const cleaned = tail
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!cleaned || isBuiltinDemoDomain(cleaned)) return "custom_domain";
+  return cleaned;
+}
+
 export function StudioView({ onPublished, onGoAsk }: Props) {
   const [connMode, setConnMode] = useState<"form" | "url">("form");
   const [dbType, setDbType] = useState<"mysql" | "postgres">("mysql");
@@ -90,6 +105,11 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       setActiveLabel(res.datasource);
       setDialect(res.dialect);
       setTables(res.tables);
+      setDomainName((prev) =>
+        isBuiltinDemoDomain(prev) || prev === "custom_domain"
+          ? suggestDomainFromDatasource(res.datasource)
+          : prev,
+      );
       const validSet = new Set(res.tables.map((t) => t.name));
       if (resetSelection) {
         setSelectedTables(res.tables.length > 0 ? [res.tables[0].name] : []);
@@ -122,8 +142,10 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
     loadProfiles();
     fetchActiveGlossary()
       .then((g) => {
-        if (g.domain) setDomainName(g.domain);
-        if (g.glossary_md) setRawDocText(g.glossary_md);
+        if (!isBuiltinDemoDomain(g.domain)) {
+          setDomainName(g.domain);
+          if (g.glossary_md) setRawDocText(g.glossary_md);
+        }
       })
       .catch(() => {});
   }, []);
@@ -215,7 +237,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       setConfirmedRelations([]);
       setUsername("");
       setPassword("");
-      setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
+      setDomainName(suggestDomainFromDatasource(res.datasource));
       loadProfiles();
       await probe("", true);
       onPublished();
@@ -236,7 +258,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
         ok: true,
         text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表），请核对勾选要建模的表。`,
       });
-      setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
+      setDomainName(suggestDomainFromDatasource(res.datasource));
       setConfirmedRelations([]);
       loadProfiles();
       await probe("", true);
