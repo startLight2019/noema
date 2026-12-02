@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -13,8 +14,17 @@ from pydantic import BaseModel, Field
 from noema.adapters.interfaces import AuthProvider
 from noema.api.runtime import RuntimeHolder
 from noema.core.analytics import build_xlsx_workbook_bytes
+from noema.core.doc_parser import extract_text_from_document_bytes
+from noema.core.doc_sanitizer import sanitize_uploaded_markdown
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.why_engine import WhyInvestigationRequest, investigate_why
+
+
+class DocExtractRequest(BaseModel):
+    """Extract and sanitize .docx/.md/.txt document bytes sent as base64."""
+
+    filename: str = Field(min_length=1)
+    content_base64: str = Field(min_length=1)
 
 
 class ExportXlsxRequest(BaseModel):
@@ -85,5 +95,20 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f"attachment; filename=\"noema_report.xlsx\"; filename*=UTF-8''{encoded}"},
         )
+
+    @router.post("/docs/extract")
+    def extract_and_sanitize_doc(payload: DocExtractRequest) -> dict[str, Any]:
+        try:
+            raw = base64.b64decode(payload.content_base64, validate=True)
+            extracted = extract_text_from_document_bytes(payload.filename, raw)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"文档解析失败：{exc}") from exc
+        san = sanitize_uploaded_markdown(extracted, filename=payload.filename)
+        return {
+            "filename": payload.filename,
+            "text": san.cleaned_text,
+            "blocked_patterns": list(san.blocked_patterns),
+            "warnings": list(san.warnings),
+        }
 
     return router

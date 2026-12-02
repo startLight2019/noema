@@ -35,6 +35,15 @@ class PulseRunRequest(BaseModel):
     channel: WebhookChannel = "generic"
 
 
+class PulseSchedulerConfigRequest(BaseModel):
+    """Enable/disable periodic background Pulse inspection and interval."""
+
+    enabled: bool = False
+    interval_seconds: int = Field(default=300, ge=10, le=86400)
+    webhook_url: str = ""
+    channel: WebhookChannel = "generic"
+
+
 def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIRouter:
     """Create APIRouter for Bento live board and proactive Pulse alerts."""
     router = APIRouter(prefix="/api/v1", tags=["pulse-board"])
@@ -136,11 +145,34 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
             except ContractValidationError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            holder.board_store.save_alert(alert)
             alerts.append(alert.model_dump(mode="json"))
             if notifier is not None and alert.triggered:
                 notifier.send(alert)
                 notified_count += 1
 
+        if holder.pulse_scheduler is not None:
+            holder.pulse_scheduler.last_run_at = datetime.now(UTC).isoformat()
+
         return {"alerts": alerts, "notified_count": notified_count}
+
+    @router.get("/pulse/alerts")
+    def list_pulse_alerts(limit: int = Query(default=20, ge=1, le=100)) -> list[dict[str, Any]]:
+        return [a.model_dump(mode="json") for a in holder.board_store.list_alerts(limit=limit)]
+
+    @router.get("/pulse/scheduler")
+    def get_pulse_scheduler() -> dict[str, Any]:
+        return holder.pulse_scheduler.status() if holder.pulse_scheduler else {"enabled": False}
+
+    @router.post("/pulse/scheduler")
+    def set_pulse_scheduler(payload: PulseSchedulerConfigRequest) -> dict[str, Any]:
+        if holder.pulse_scheduler is None:
+            raise HTTPException(status_code=503, detail="Pulse scheduler unavailable.")
+        return holder.pulse_scheduler.configure(
+            enabled=payload.enabled,
+            interval_seconds=payload.interval_seconds,
+            webhook_url=payload.webhook_url,
+            channel=payload.channel,
+        )
 
     return router

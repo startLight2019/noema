@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { Activity, Bell, RefreshCw, ShieldCheck, Trash2, TrendingUp } from "lucide-react";
+import { Activity, Bell, Clock, RefreshCw, ShieldCheck, Trash2, TrendingUp } from "lucide-react";
 import {
+  configurePulseScheduler,
   createPulseRule,
   deleteBoardCard,
+  deletePulseRule,
   fetchBoardCards,
+  fetchPulseAlerts,
   fetchPulseRules,
+  fetchPulseScheduler,
   runPulseCheck,
 } from "../api";
-import type { BoardCardLive, DatasetMeta, PulseAlertItem, PulseRuleItem } from "../types";
+import type { BoardCardLive, DatasetMeta, PulseAlertItem, PulseRuleItem, PulseSchedulerStatus } from "../types";
 
 interface Props {
   dataset: DatasetMeta | undefined;
@@ -18,6 +22,8 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
   const [cards, setCards] = useState<BoardCardLive[]>([]);
   const [rules, setRules] = useState<PulseRuleItem[]>([]);
   const [alerts, setAlerts] = useState<PulseAlertItem[]>([]);
+  const [scheduler, setScheduler] = useState<PulseSchedulerStatus | null>(null);
+  const [intervalMinutes, setIntervalMinutes] = useState("5");
   const [loadingBoard, setLoadingBoard] = useState(false);
   const [runningPulse, setRunningPulse] = useState(false);
   const [newRuleName, setNewRuleName] = useState("");
@@ -26,9 +32,17 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
   const reload = async () => {
     setLoadingBoard(true);
     try {
-      const [c, r] = await Promise.all([fetchBoardCards(), fetchPulseRules()]);
+      const [c, r, hist, sched] = await Promise.all([
+        fetchBoardCards(),
+        fetchPulseRules(),
+        fetchPulseAlerts(20),
+        fetchPulseScheduler(),
+      ]);
       setCards(c);
       setRules(r);
+      setAlerts(hist);
+      setScheduler(sched);
+      setIntervalMinutes(String(Math.max(1, Math.round((sched.interval_seconds || 300) / 60))));
     } finally {
       setLoadingBoard(false);
     }
@@ -43,9 +57,21 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
     try {
       const res = await runPulseCheck({});
       setAlerts(res.alerts);
+      const [hist, sched] = await Promise.all([fetchPulseAlerts(20), fetchPulseScheduler()]);
+      if (hist.length > 0) setAlerts(hist);
+      setScheduler(sched);
     } finally {
       setRunningPulse(false);
     }
+  };
+
+  const handleToggleScheduler = async (nextEnabled: boolean) => {
+    const mins = Math.max(1, Number(intervalMinutes || "5"));
+    const next = await configurePulseScheduler({
+      enabled: nextEnabled,
+      interval_seconds: mins * 60,
+    });
+    setScheduler(next);
   };
 
   const handleAddRule = async () => {
@@ -211,26 +237,77 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
           </button>
         </div>
 
+        <div className="pills-bar" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
+            <Clock size={13} color="var(--text-muted)" />
+            <strong>后台定时巡检：</strong>
+            <span className={`badge ${scheduler?.enabled ? "governed" : "exploratory"}`} style={{ cursor: "default" }}>
+              {scheduler?.enabled ? "运行中" : "已暂停"}
+            </span>
+            <label className="pill">
+              <span style={{ color: "var(--text-muted)" }}>周期</span>
+              <input
+                type="number"
+                min={1}
+                value={intervalMinutes}
+                onChange={(e) => setIntervalMinutes(e.target.value)}
+                style={{ width: 42, border: "none", background: "transparent", color: "var(--text)", textAlign: "right" }}
+              />
+              <span style={{ color: "var(--text-muted)" }}>分钟</span>
+            </label>
+            {scheduler?.last_run_at && (
+              <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                上次巡检：{scheduler.last_run_at.slice(0, 19).replace("T", " ")}
+              </span>
+            )}
+          </div>
+          <button
+            className="icon-btn"
+            onClick={() => handleToggleScheduler(!(scheduler?.enabled ?? false))}
+          >
+            {scheduler?.enabled ? "暂停后台巡检" : "开启后台巡检"}
+          </button>
+        </div>
+
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {rules.map((rule) => (
-            <div key={rule.id} className="sql-block" style={{ display: "flex", justifyContent: "space-between" }}>
+            <div
+              key={rule.id}
+              className="sql-block"
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
+            >
               <span>
                 <strong>{rule.name}</strong> · 指标 <code className="mono">{rule.metric}</code> · 阈值 ±
                 {(rule.threshold_pct * 100).toFixed(0)}%
               </span>
-              <span className="mono" style={{ color: "var(--text-muted)" }}>
-                {rule.base_period.start}~{rule.base_period.end} vs {rule.current_period.start}~
-                {rule.current_period.end}
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="mono" style={{ color: "var(--text-muted)" }}>
+                  {rule.base_period.start}~{rule.base_period.end} vs {rule.current_period.start}~
+                  {rule.current_period.end}
+                </span>
+                <button
+                  className="pill-remove"
+                  title="删除监控规则"
+                  onClick={async () => {
+                    await deletePulseRule(rule.id);
+                    await reload();
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
             </div>
           ))}
         </div>
 
         {alerts.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
-            {alerts.map((al) => (
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>
+              最近异动与巡检记录（共 {alerts.length} 条）
+            </div>
+            {alerts.map((al, idx) => (
               <div
-                key={al.rule_id}
+                key={`${al.rule_id}-${al.evaluated_at}-${idx}`}
                 style={{
                   border: "1px solid var(--border)",
                   borderRadius: 10,
@@ -238,19 +315,28 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                   background: al.triggered ? "var(--accent-soft)" : "var(--governed-soft)",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <strong>
                     [{al.severity.toUpperCase()}] {al.rule_name}
                   </strong>
-                  {al.why_report?.all_claims_verified && (
-                    <span className="badge governed">
-                      <ShieldCheck size={12} /> ✓ 归因复算通过
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      {al.evaluated_at.slice(0, 19).replace("T", " ")}
                     </span>
-                  )}
+                    {al.why_report?.all_claims_verified && (
+                      <span className="badge governed">
+                        <ShieldCheck size={12} /> ✓ 归因复算通过
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <pre className="mono" style={{ whiteSpace: "pre-wrap", fontSize: 12, margin: "8px 0 0" }}>
-                  {al.markdown_brief}
-                </pre>
+                <div style={{ whiteSpace: "pre-wrap", fontSize: 12.5, lineHeight: 1.6, marginTop: 8 }}>
+                  {al.markdown_brief
+                    .split("\n")
+                    .filter((line) => !line.startsWith("### "))
+                    .map((line) => line.replace(/^-\s*/, "• ").replace(/`/g, "").replace(/\*\*/g, ""))
+                    .join("\n")}
+                </div>
               </div>
             ))}
           </div>

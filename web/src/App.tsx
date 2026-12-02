@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Download, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Download, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
+  deleteSessionRecord,
   executeContractDirect,
   exportResultXlsx,
   fetchDomainMetrics,
   fetchModels,
   fetchRoles,
+  fetchSessionDetail,
+  fetchSessions,
   fetchTrustedAssets,
   pinBoardCard,
   setActiveUserRole,
   streamNaturalQuery,
   switchActiveModel,
+  updateSessionMeta,
   type ModelsState,
 } from "./api";
 import { AgentTimeline } from "./components/AgentTimeline";
@@ -21,6 +25,7 @@ import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
 import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
+import { SessionSidebar } from "./components/SessionSidebar";
 import { StudioView } from "./components/StudioView";
 import { WhyPanel } from "./components/WhyPanel";
 import type {
@@ -32,9 +37,31 @@ import type {
   QueryContract,
   RolePolicyItem,
   SemanticDomainMeta,
+  SessionSummaryItem,
+  StoredTurnItem,
   TrustedAssetItem,
   TurnItem,
 } from "./types";
+
+function storedToTurn(st: StoredTurnItem): TurnItem {
+  return {
+    id: `hist-${st.id}`,
+    question: st.question,
+    loading: false,
+    steps: [],
+    source: st.source,
+    summary: st.summary,
+    contract: st.contract,
+    compiled: st.compiled,
+    columns: st.columns,
+    rows: st.rows,
+    snapshot_hash: st.snapshot_hash,
+    doc_citations: [],
+    clarification: null,
+    timeline: [],
+    startedAt: Date.parse(st.created_at) || Date.now(),
+  };
+}
 
 const DEFAULT_STARTERS = [
   "各大区成交额",
@@ -123,7 +150,11 @@ export function App() {
     "ask" | "board" | "why" | "studio" | "semantic" | "policies" | "calibration"
   >("ask");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
-  const [sessionId] = useState(() => `web-${Math.random().toString(36).slice(2, 8)}`);
+  const [sessionId, setSessionId] = useState(
+    () => localStorage.getItem("noema_active_session") || `web-${Math.random().toString(36).slice(2, 8)}`,
+  );
+  const [sessions, setSessions] = useState<SessionSummaryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [assets, setAssets] = useState<TrustedAssetItem[]>([]);
   const [roles, setRoles] = useState<RolePolicyItem[]>([]);
@@ -138,11 +169,47 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawerTurnId, setDrawerTurnId] = useState<string | null>(null);
 
+  const loadSessions = () => {
+    fetchSessions().then(setSessions).catch(() => {});
+  };
+
   const loadMeta = () => {
-    fetchDomainMetrics().then(setDomain).catch(() => {});
-    fetchTrustedAssets().then(setAssets).catch(() => {});
-    fetchModels().then(setModelsState).catch(() => {});
-    fetchRoles().then(setRoles).catch(() => {});
+    fetchDomainMetrics().then(setDomain).catch(() => { });
+    fetchTrustedAssets().then(setAssets).catch(() => { });
+    fetchModels().then(setModelsState).catch(() => { });
+    fetchRoles().then(setRoles).catch(() => { });
+    loadSessions();
+  };
+
+  const handleSelectSession = async (targetId: string) => {
+    try {
+      const detail = await fetchSessionDetail(targetId);
+      setSessionId(targetId);
+      localStorage.setItem("noema_active_session", targetId);
+      setTurns(detail.turns.map(storedToTurn));
+      setTab("ask");
+    } catch {
+      // keep current session on network error
+    }
+  };
+
+  const handleNewChat = () => {
+    const nextId = `web-${Math.random().toString(36).slice(2, 8)}`;
+    setSessionId(nextId);
+    localStorage.setItem("noema_active_session", nextId);
+    setTurns([]);
+    setTab("ask");
+  };
+
+  const handleTogglePin = async (id: string, nextPinned: boolean) => {
+    await updateSessionMeta(id, { is_pinned: nextPinned }).catch(() => {});
+    loadSessions();
+  };
+
+  const handleDeleteSession = async (id: string) => {
+    await deleteSessionRecord(id).catch(() => {});
+    if (id === sessionId) handleNewChat();
+    loadSessions();
   };
 
   const handleRoleSwitch = (roleId: string) => {
@@ -151,7 +218,18 @@ export function App() {
   };
 
   useEffect(() => {
+    localStorage.setItem("noema_active_session", sessionId);
     loadMeta();
+    const savedId = localStorage.getItem("noema_active_session");
+    if (savedId) {
+      fetchSessionDetail(savedId)
+        .then((detail) => {
+          if (detail.turns.length > 0) {
+            setTurns(detail.turns.map(storedToTurn));
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -261,15 +339,16 @@ export function App() {
           }),
         );
       });
+      loadSessions();
     } catch (err) {
       setTurns((prev) =>
         prev.map((t) =>
           t.id === id
             ? {
-                ...settle(t, true),
-                source: "error",
-                summary: err instanceof Error ? err.message : "请求失败",
-              }
+              ...settle(t, true),
+              source: "error",
+              summary: err instanceof Error ? err.message : "请求失败",
+            }
             : t,
         ),
       );
@@ -285,24 +364,24 @@ export function App() {
         prev.map((t) =>
           t.id === turnId
             ? {
-                ...t,
-                source: "governed",
-                contract: nextContract,
-                compiled: res.compiled,
-                columns: res.columns,
-                rows: res.rows,
-                snapshot_hash: res.snapshot_hash,
-                error_detail: null,
-                timeline: [
-                  localStep(
-                    "免 LLM 确定性重算：编译契约 → 只读查询",
-                    `${res.compiled.dialect} · ${res.rows.length} 行`,
-                    cost,
-                  ),
-                ],
-                totalMs: cost,
-                summary: "已通过可编辑查询胶囊确定性重算（0 LLM 耗时）",
-              }
+              ...t,
+              source: "governed",
+              contract: nextContract,
+              compiled: res.compiled,
+              columns: res.columns,
+              rows: res.rows,
+              snapshot_hash: res.snapshot_hash,
+              error_detail: null,
+              timeline: [
+                localStep(
+                  "免 LLM 确定性重算：编译契约 → 只读查询",
+                  `${res.compiled.dialect} · ${res.rows.length} 行`,
+                  cost,
+                ),
+              ],
+              totalMs: cost,
+              summary: "已通过可编辑查询胶囊确定性重算（0 LLM 耗时）",
+            }
             : t,
         ),
       );
@@ -332,8 +411,8 @@ export function App() {
     const nextDimMeta =
       mode === "breakdown"
         ? dims.find((d) => d.name !== curDim && !filteredFields.has(d.name) && d.type === "string") ||
-          dims.find((d) => d.name !== curDim && !filteredFields.has(d.name)) ||
-          dims.find((d) => d.name !== curDim)
+        dims.find((d) => d.name !== curDim && !filteredFields.has(d.name)) ||
+        dims.find((d) => d.name !== curDim)
         : curDimMeta;
 
     const nextDims = nextDimMeta ? [nextDimMeta.name] : [];
@@ -392,27 +471,27 @@ export function App() {
         prev.map((t) =>
           t.id === id
             ? {
-                ...t,
-                loading: false,
-                timeline: [
-                  localStep(
-                    "免 LLM 确定性下钻：编译契约 → 只读查询",
-                    `${res.compiled.dialect} · ${res.rows.length} 行`,
-                    cost,
-                  ),
-                ],
-                totalMs: cost,
-                source: "governed",
-                contract: nextContract,
-                compiled: res.compiled,
-                columns: res.columns,
-                rows: res.rows,
-                snapshot_hash: res.snapshot_hash,
-                summary:
-                  mode === "filter"
-                    ? `已下钻聚焦 ${curDimLabel}=${val}（免 LLM 秒级直出）`
-                    : `已将 ${curDimLabel}=${val} 按「${nextDimLabel}」子维度拆解（免 LLM 秒级直出）`,
-              }
+              ...t,
+              loading: false,
+              timeline: [
+                localStep(
+                  "免 LLM 确定性下钻：编译契约 → 只读查询",
+                  `${res.compiled.dialect} · ${res.rows.length} 行`,
+                  cost,
+                ),
+              ],
+              totalMs: cost,
+              source: "governed",
+              contract: nextContract,
+              compiled: res.compiled,
+              columns: res.columns,
+              rows: res.rows,
+              snapshot_hash: res.snapshot_hash,
+              summary:
+                mode === "filter"
+                  ? `已下钻聚焦 ${curDimLabel}=${val}（免 LLM 秒级直出）`
+                  : `已将 ${curDimLabel}=${val} 按「${nextDimLabel}」子维度拆解（免 LLM 秒级直出）`,
+            }
             : t,
         ),
       );
@@ -434,6 +513,17 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
+          <button
+            className="icon-btn"
+            style={{ height: 28, padding: "0 8px" }}
+            onClick={() => {
+              loadSessions();
+              setHistoryOpen(true);
+            }}
+            title="历史对话与收藏夹"
+          >
+            <History size={13} /> 历史
+          </button>
           <span className="brand-title">Noema</span>
           <span
             className="brand-sub"
@@ -502,7 +592,7 @@ export function App() {
                 onChange={(e) => {
                   switchActiveModel(e.target.value)
                     .then((next) => setModelsState(next))
-                    .catch(() => {});
+                    .catch(() => { });
                 }}
               >
                 {modelsState.models.map((m) => (
@@ -580,7 +670,7 @@ export function App() {
                             sql: turn.compiled?.sql,
                             track: turn.source,
                             snapshot_hash: turn.snapshot_hash,
-                          }).catch(() => {});
+                          }).catch(() => { });
                         }}
                       >
                         <Download size={12} /> 导出 Excel
@@ -594,7 +684,7 @@ export function App() {
                           if (!turn.contract) return;
                           pinBoardCard(turn.question, turn.contract)
                             .then(() => setPinnedIds((p) => ({ ...p, [turn.id]: true })))
-                            .catch(() => {});
+                            .catch(() => { });
                         }}
                       >
                         <Pin size={12} /> {pinnedIds[turn.id] ? "已固定" : "Pin 到活看板"}
@@ -764,7 +854,7 @@ export function App() {
         turn={activeDrawerTurn}
         sessionId={sessionId}
         onClose={() => setDrawerTurnId(null)}
-        onFeedbackSaved={() => {}}
+        onFeedbackSaved={() => { }}
       />
 
       <CommandPalette
@@ -774,6 +864,17 @@ export function App() {
         onRunQuestion={runQuestion}
         onSwitchTab={setTab}
         onToggleTheme={() => setDark((d) => !d)}
+      />
+
+      <SessionSidebar
+        open={historyOpen}
+        sessions={sessions}
+        activeSessionId={sessionId}
+        onClose={() => setHistoryOpen(false)}
+        onNewChat={handleNewChat}
+        onSelectSession={handleSelectSession}
+        onTogglePin={handleTogglePin}
+        onDeleteSession={handleDeleteSession}
       />
     </div>
   );

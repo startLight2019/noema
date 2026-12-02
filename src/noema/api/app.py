@@ -15,14 +15,17 @@ from noema.adapters.interfaces import AuthProvider
 from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
+from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.pulse_scheduler import PulseScheduler
 from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
 from noema.api.routes_policies import build_policies_router
 from noema.api.routes_pulse_board import build_pulse_board_router
+from noema.api.routes_sessions import build_sessions_router
 from noema.api.routes_studio import build_studio_router
 from noema.api.runtime import RuntimeHolder
 from noema.api.streaming import stream_turn
@@ -72,6 +75,7 @@ def create_app(
     datasource_label: str = "sqlite · demo_sales.db",
     role_store: SqliteRoleAuthStore | None = None,
     datasource_store: SqliteDatasourceStore | None = None,
+    session_store: SqliteSessionStore | None = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.4.0")
@@ -79,6 +83,7 @@ def create_app(
     b_store = board_store or SqliteBoardStore(":memory:")
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
     ds_store = datasource_store or SqliteDatasourceStore(":memory:")
+    s_store = session_store or SqliteSessionStore(":memory:")
     resolver = auth_provider or DynamicRoleAuthProvider(r_store)
     holder = RuntimeHolder(
         orchestrator=orchestrator,
@@ -94,7 +99,9 @@ def create_app(
         datasource_label=datasource_label,
         role_store=r_store,
         datasource_store=ds_store,
+        session_store=s_store,
     )
+    holder.pulse_scheduler = PulseScheduler(holder)
     app.state.holder = holder
 
     @app.get("/health")
@@ -183,7 +190,7 @@ def create_app(
 
         if session_id:
             prev = holder.orchestrator.get_state(session_id)
-            holder.orchestrator.sessions[session_id] = SessionQueryState(
+            next_state = SessionQueryState(
                 session_id=session_id,
                 turn_count=prev.turn_count + 1,
                 last_question=prev.last_question or "交互胶囊/下钻查询",
@@ -192,6 +199,8 @@ def create_app(
                 last_snapshot_hash=result.snapshot_hash,
                 pending_clarification=None,
             )
+            holder.orchestrator.sessions[session_id] = next_state
+            holder.session_store.update_session_state(session_id, next_state)
         return result.model_dump(mode="json")
 
     app.include_router(build_governance_router(holder))
@@ -200,5 +209,6 @@ def create_app(
     app.include_router(build_a2a_router(holder, resolver))
     app.include_router(build_studio_router(holder))
     app.include_router(build_policies_router(holder))
+    app.include_router(build_sessions_router(holder))
     _mount_web_dist(app, web_dist_dir)
     return app

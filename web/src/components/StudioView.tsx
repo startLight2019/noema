@@ -3,7 +3,9 @@ import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Spa
 import {
   activateStudioDatasource,
   deleteStudioDatasource,
+  extractDocText,
   fetchActiveGlossary,
+  fetchSemanticYaml,
   fetchStudioDatasources,
   generateModelingDraft,
   inspectStudioDatasource,
@@ -29,6 +31,8 @@ export function StudioView({ onPublished }: Props) {
   const [docFilename, setDocFilename] = useState("business_notes.md");
   const [draft, setDraft] = useState<ModelingDraftResult | null>(null);
   const [yamlText, setYamlText] = useState("");
+  const [liveYaml, setLiveYaml] = useState<string | null>(null);
+  const [showDiff, setShowDiff] = useState(false);
   const [glossaryMd, setGlossaryMd] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -123,10 +127,32 @@ export function StudioView({ onPublished }: Props) {
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
     setDocFilename(file.name);
+    if (file.name.toLowerCase().endsWith(".docx")) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      buf.forEach((b) => {
+        bin += String.fromCharCode(b);
+      });
+      const res = await extractDocText({ filename: file.name, content_base64: btoa(bin) });
+      setRawDocText(res.text);
+      setNotice({
+        ok: true,
+        text: `已从 Word 文档 ${file.name} 提取并净化 ${res.text.length} 字符（拦截 ${res.blocked_patterns.length} 条可疑指令）。`,
+      });
+      return;
+    }
+    const text = await file.text();
     setRawDocText(text);
     setNotice({ ok: true, text: `已载入文档 ${file.name}（${text.length} 字符），生成草案时将自动净化校验。` });
+  };
+
+  const handleToggleDiff = async () => {
+    if (!showDiff && liveYaml === null) {
+      const cur = await fetchSemanticYaml().catch(() => null);
+      setLiveYaml(cur?.yaml_text ?? "");
+    }
+    setShowDiff((v) => !v);
   };
 
   const handleGenerateDraft = async () => {
@@ -398,12 +424,12 @@ export function StudioView({ onPublished }: Props) {
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <label className="icon-btn" style={{ cursor: "pointer" }}>
-              <FileUp size={13} /> 上传 .md/.txt
+              <FileUp size={13} /> 上传 .docx/.md/.txt
               <input
                 type="file"
-                accept=".md,.markdown,.txt"
+                accept=".md,.markdown,.txt,.docx"
                 style={{ display: "none" }}
-                onChange={(e) => handleFileUpload(e.target.files?.[0])}
+                onChange={(e) => handleFileUpload(e.target.files?.[0]).catch((err) => setNotice({ ok: false, text: err instanceof Error ? err.message : "读取文档失败" }))}
               />
             </label>
             <button className="send-btn" onClick={handleGenerateDraft} disabled={busy !== null}>
@@ -458,14 +484,42 @@ export function StudioView({ onPublished }: Props) {
             <div>
               <div className="turn-question">3. 净化审计、门禁校验与一键热发布</div>
               <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                发布前可手工微调下方 YAML 与标准化业务词典；`sqlglot` 将拦截不存在的物理列。
+                发布前可手工微调下方 YAML 与标准化业务词典；<code className="mono">sqlglot</code> 将拦截不存在的物理列。
               </div>
             </div>
-            <button className="send-btn" onClick={handlePublish} disabled={busy !== null}>
-              <Rocket size={13} style={{ marginRight: 5, verticalAlign: "-2px" }} />
-              {busy === "publish" ? "发布中…" : "校验并热发布"}
-            </button>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="icon-btn" onClick={handleToggleDiff}>
+                {showDiff ? "隐藏变更对比" : "与当前线上 YAML 对比"}
+              </button>
+              <button className="send-btn" onClick={handlePublish} disabled={busy !== null}>
+                <Rocket size={13} style={{ marginRight: 5, verticalAlign: "-2px" }} />
+                {busy === "publish" ? "发布中…" : "校验并热发布"}
+              </button>
+            </div>
           </div>
+
+          {showDiff && liveYaml !== null && (
+            <pre
+              className="sql-block mono"
+              style={{ maxHeight: 220, overflowY: "auto", marginBottom: 12, fontSize: 11.5 }}
+            >
+              {(() => {
+                const oldLines = new Set(liveYaml.split("\n"));
+                const newLines = new Set(yamlText.split("\n"));
+                const removed = liveYaml
+                  .split("\n")
+                  .filter((l) => l.trim() && !newLines.has(l))
+                  .slice(0, 30)
+                  .map((l) => `- ${l}`);
+                const added = yamlText
+                  .split("\n")
+                  .filter((l) => l.trim() && !oldLines.has(l))
+                  .slice(0, 40)
+                  .map((l) => `+ ${l}`);
+                return [...removed, ...added].join("\n") || "（与当前生效 YAML 一致，无变更）";
+              })()}
+            </pre>
+          )}
 
           {(draft.sanitized.blocked_patterns.length > 0 || draft.sanitized.warnings.length > 0) && (
             <div

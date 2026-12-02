@@ -15,7 +15,12 @@ import yaml
 from fastapi import FastAPI
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
-from noema.adapters.storage import SqliteBoardStore, SqliteDatasourceStore, SqliteGovernanceStore
+from noema.adapters.storage import (
+    SqliteBoardStore,
+    SqliteDatasourceStore,
+    SqliteGovernanceStore,
+    SqliteSessionStore,
+)
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.agent import (
     LlmClient,
@@ -217,6 +222,7 @@ def build_runtime_app(
         doc_index = MarkdownDocIndex.from_files(resolve_glossary_files(domain_path, _DEMO_GLOSSARY))
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
     role_store = SqliteRoleAuthStore(str(active_dir / "noema_roles.db"), domain=domain)
+    session_store = SqliteSessionStore(str(active_dir / "noema_sessions.db"))
     ds_names = set(domain.dataset_map().keys())
     if not any(r.dataset in ds_names for r in board_store.list_rules()):
         preset_rule = default_pulse_rule(domain)
@@ -236,6 +242,7 @@ def build_runtime_app(
         datasource_label=datasource_label,
         role_store=role_store,
         datasource_store=datasource_store,
+        session_store=session_store,
     )
 
 

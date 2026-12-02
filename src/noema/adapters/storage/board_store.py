@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from noema.core.models import FrozenModel, QueryContract
-from noema.core.pulse import PulseRule
+from noema.core.pulse import PulseAlert, PulseRule
 
 
 class PinnedCard(FrozenModel):
@@ -44,6 +44,15 @@ class SqliteBoardStore:
                 id TEXT PRIMARY KEY,
                 rule_json TEXT NOT NULL,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS pulse_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rule_id TEXT NOT NULL,
+                rule_name TEXT NOT NULL,
+                triggered INTEGER NOT NULL,
+                severity TEXT NOT NULL,
+                alert_json TEXT NOT NULL,
+                evaluated_at TEXT NOT NULL
             );
             """
         )
@@ -109,3 +118,28 @@ class SqliteBoardStore:
         cur = self._conn.execute("DELETE FROM pulse_rules WHERE id = ?", (rule_id,))
         self._conn.commit()
         return cur.rowcount > 0
+
+    def save_alert(self, alert: PulseAlert) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO pulse_alerts (
+                rule_id, rule_name, triggered, severity, alert_json, evaluated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                alert.rule_id,
+                alert.rule_name,
+                int(alert.triggered),
+                alert.severity,
+                alert.model_dump_json(),
+                alert.evaluated_at,
+            ),
+        )
+        self._conn.commit()
+
+    def list_alerts(self, limit: int = 30) -> list[PulseAlert]:
+        rows = self._conn.execute(
+            "SELECT alert_json FROM pulse_alerts ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [PulseAlert.model_validate_json(row["alert_json"]) for row in rows]

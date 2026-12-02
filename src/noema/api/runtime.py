@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
+from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecorder
 from noema.agent.orchestrator import NoemaOrchestrator
@@ -15,6 +16,9 @@ from noema.core.doc_search import MarkdownDocIndex
 from noema.core.executor import ReadOnlyExecutor
 from noema.core.models import SemanticDomain
 from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore
+
+if TYPE_CHECKING:
+    from noema.api.pulse_scheduler import PulseScheduler
 
 
 @dataclass
@@ -34,6 +38,8 @@ class RuntimeHolder:
     datasource_label: str = "sqlite · demo_sales.db"
     role_store: SqliteRoleAuthStore = field(default_factory=SqliteRoleAuthStore)
     datasource_store: SqliteDatasourceStore = field(default_factory=SqliteDatasourceStore)
+    session_store: SqliteSessionStore = field(default_factory=SqliteSessionStore)
+    pulse_scheduler: PulseScheduler | None = None
 
     def append_golden_example(self, example: GoldenExample) -> None:
         """Persist a promoted golden example and refresh the in-memory knowledge store."""

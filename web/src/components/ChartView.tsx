@@ -8,6 +8,8 @@ interface Props {
   onDrill?: (mode: "filter" | "breakdown", labelValue: string) => void;
 }
 
+const PAGE_SIZE = 10;
+
 function isFiniteNum(val: unknown): boolean {
   if (val === null || val === undefined || val === "" || typeof val === "boolean") {
     return false;
@@ -16,9 +18,13 @@ function isFiniteNum(val: unknown): boolean {
 }
 
 export function ChartView({ columns, rows, dark, onDrill }: Props) {
-  const [mode, setMode] = useState<"bar" | "line" | "table">("bar");
+  const [mode, setMode] = useState<"bar" | "line" | "pie" | "table">("bar");
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const [sortCol, setSortCol] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(0);
   const chartRef = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<echarts.ECharts | null>(null);
   const onDrillRef = useRef(onDrill);
   onDrillRef.current = onDrill;
 
@@ -45,7 +51,30 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
 
   useEffect(() => {
     setSelectedLabel(null);
+    setSortCol(null);
+    setPage(0);
   }, [columns, rows]);
+
+  const sortedRows = useMemo(() => {
+    if (!sortCol) return rows;
+    return rows.slice().sort((a, b) => {
+      const va = a[sortCol];
+      const vb = b[sortCol];
+      const na = isFiniteNum(va) ? Number(va) : null;
+      const nb = isFiniteNum(vb) ? Number(vb) : null;
+      const cmp =
+        na !== null && nb !== null
+          ? na - nb
+          : String(va ?? "").localeCompare(String(vb ?? ""), "zh-CN");
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [rows, sortCol, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE));
+  const pagedRows = useMemo(
+    () => sortedRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+    [sortedRows, page],
+  );
 
   useEffect(() => {
     if (
@@ -56,63 +85,90 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
       !labelCol ||
       numericCols.length === 0
     ) {
+      instanceRef.current = null;
       return;
     }
     const instance = echarts.init(chartRef.current);
+    instanceRef.current = instance;
     const accent = dark ? "#e06b49" : "#c44d2d";
     const secondary = dark ? "#3bb092" : "#1f6f5b";
     const textColor = dark ? "#9e9688" : "#6c665b";
     const splitColor = dark ? "#2a2720" : "#ece8df";
 
-    const plottedCols = numericCols.slice(0, 2);
-    const maxBySeries = plottedCols.map((col) =>
-      Math.max(1, ...rows.map((r) => (isFiniteNum(r[col]) ? Math.abs(Number(r[col])) : 0))),
-    );
-    const useDualAxis =
-      plottedCols.length === 2 &&
-      (maxBySeries[0] / maxBySeries[1] >= 4 || maxBySeries[1] / maxBySeries[0] >= 4);
-
-    instance.setOption({
-      tooltip: { trigger: "axis" },
-      legend: {
-        top: 0,
-        textStyle: { color: textColor, fontSize: 12 },
-      },
-      grid: { left: 14, right: useDualAxis ? 14 : 18, top: 38, bottom: 16, containLabel: true },
-      xAxis: {
-        type: "category",
-        data: rows.map((r) => String(r[labelCol] ?? "")),
-        axisLabel: { color: textColor, fontSize: 12 },
-        axisLine: { lineStyle: { color: splitColor } },
-      },
-      yAxis: useDualAxis
-        ? plottedCols.map((col, idx) => ({
-            type: "value",
-            name: col,
-            nameTextStyle: { color: textColor, fontSize: 11 },
-            axisLabel: { color: textColor, fontSize: 11 },
-            splitLine: { show: idx === 0, lineStyle: { color: splitColor } },
-          }))
-        : {
-            type: "value",
-            axisLabel: { color: textColor, fontSize: 11 },
-            splitLine: { lineStyle: { color: splitColor } },
-          },
-      series: plottedCols.map((col, idx) => ({
-        name: col,
-        type: useDualAxis && idx === 1 ? "line" : mode,
-        yAxisIndex: useDualAxis ? idx : 0,
-        smooth: mode === "line" || (useDualAxis && idx === 1),
-        barMaxWidth: 38,
-        symbolSize: 8,
-        cursor: onDrillRef.current ? "pointer" : "default",
-        itemStyle: {
-          color: idx === 0 ? accent : secondary,
-          borderRadius: mode === "bar" && !(useDualAxis && idx === 1) ? [5, 5, 0, 0] : 0,
+    if (mode === "pie") {
+      const valCol = numericCols[0];
+      instance.setOption({
+        tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
+        legend: {
+          type: "scroll",
+          bottom: 0,
+          textStyle: { color: textColor, fontSize: 12 },
         },
-        data: rows.map((r) => (isFiniteNum(r[col]) ? Number(r[col]) : 0)),
-      })),
-    });
+        series: [
+          {
+            name: valCol,
+            type: "pie",
+            radius: ["42%", "70%"],
+            center: ["50%", "45%"],
+            label: { color: textColor, fontSize: 11, formatter: "{b}: {d}%" },
+            data: rows.slice(0, 12).map((r) => ({
+              name: String(r[labelCol] ?? ""),
+              value: isFiniteNum(r[valCol]) ? Math.max(0, Number(r[valCol])) : 0,
+            })),
+          },
+        ],
+      });
+    } else {
+      const plottedCols = numericCols.slice(0, 2);
+      const maxBySeries = plottedCols.map((col) =>
+        Math.max(1, ...rows.map((r) => (isFiniteNum(r[col]) ? Math.abs(Number(r[col])) : 0))),
+      );
+      const useDualAxis =
+        plottedCols.length === 2 &&
+        (maxBySeries[0] / maxBySeries[1] >= 4 || maxBySeries[1] / maxBySeries[0] >= 4);
+
+      instance.setOption({
+        tooltip: { trigger: "axis" },
+        legend: {
+          top: 0,
+          textStyle: { color: textColor, fontSize: 12 },
+        },
+        grid: { left: 14, right: useDualAxis ? 14 : 18, top: 38, bottom: 16, containLabel: true },
+        xAxis: {
+          type: "category",
+          data: rows.map((r) => String(r[labelCol] ?? "")),
+          axisLabel: { color: textColor, fontSize: 12 },
+          axisLine: { lineStyle: { color: splitColor } },
+        },
+        yAxis: useDualAxis
+          ? plottedCols.map((col, idx) => ({
+              type: "value",
+              name: col,
+              nameTextStyle: { color: textColor, fontSize: 11 },
+              axisLabel: { color: textColor, fontSize: 11 },
+              splitLine: { show: idx === 0, lineStyle: { color: splitColor } },
+            }))
+          : {
+              type: "value",
+              axisLabel: { color: textColor, fontSize: 11 },
+              splitLine: { lineStyle: { color: splitColor } },
+            },
+        series: plottedCols.map((col, idx) => ({
+          name: col,
+          type: useDualAxis && idx === 1 ? "line" : mode,
+          yAxisIndex: useDualAxis ? idx : 0,
+          smooth: mode === "line" || (useDualAxis && idx === 1),
+          barMaxWidth: 38,
+          symbolSize: 8,
+          cursor: onDrillRef.current ? "pointer" : "default",
+          itemStyle: {
+            color: idx === 0 ? accent : secondary,
+            borderRadius: mode === "bar" && !(useDualAxis && idx === 1) ? [5, 5, 0, 0] : 0,
+          },
+          data: rows.map((r) => (isFiniteNum(r[col]) ? Number(r[col]) : 0)),
+        })),
+      });
+    }
 
     instance.on("click", (params: { name?: string }) => {
       if (params?.name) {
@@ -124,6 +180,7 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
+      instanceRef.current = null;
       if (!instance.isDisposed()) {
         instance.dispose();
       }
@@ -233,8 +290,8 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
           ) : null}
         </div>
 
-        <div style={{ display: "flex", gap: 6 }}>
-          {(["bar", "line", "table"] as const).map((m) => (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {(["bar", "line", "pie", "table"] as const).map((m) => (
             <button
               key={m}
               className="icon-btn"
@@ -244,26 +301,60 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
               }}
               onClick={() => setMode(m)}
             >
-              {m === "bar" ? "柱状图" : m === "line" ? "折线图" : "数据表"}
+              {m === "bar" ? "柱状图" : m === "line" ? "折线图" : m === "pie" ? "占比图" : "数据表"}
             </button>
           ))}
+          {mode !== "table" && numericCols.length > 0 && (
+            <button
+              className="icon-btn"
+              onClick={() => {
+                if (!instanceRef.current) return;
+                const url = instanceRef.current.getDataURL({
+                  type: "png",
+                  pixelRatio: 2,
+                  backgroundColor: dark ? "#1b1a17" : "#ffffff",
+                });
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "noema_chart.png";
+                a.click();
+              }}
+            >
+              存为 PNG
+            </button>
+          )}
         </div>
       </div>
 
       {mode !== "table" && numericCols.length > 0 ? (
-        <div key="chart-view-echarts" ref={chartRef} style={{ width: "100%", height: 240 }} />
+        <div key="chart-view-echarts" ref={chartRef} style={{ width: "100%", height: 248 }} />
       ) : (
         <div key="chart-view-table" style={{ overflowX: "auto" }}>
           <table className="data-table">
             <thead>
               <tr>
                 {columns.map((col) => (
-                  <th key={col}>{col}</th>
+                  <th
+                    key={col}
+                    style={{ cursor: "pointer", userSelect: "none" }}
+                    onClick={() => {
+                      if (sortCol === col) {
+                        setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+                      } else {
+                        setSortCol(col);
+                        setSortDir("desc");
+                      }
+                      setPage(0);
+                    }}
+                    title="点击排序"
+                  >
+                    {col} {sortCol === col ? (sortDir === "desc" ? "↓" : "↑") : ""}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, idx) => (
+              {pagedRows.map((row, idx) => (
                 <tr key={idx}>
                   {columns.map((col, colIdx) => {
                     const val = row[col];
@@ -301,6 +392,38 @@ export function ChartView({ columns, rows, dark, onDrill }: Props) {
               ))}
             </tbody>
           </table>
+          {sortedRows.length > PAGE_SIZE && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginTop: 10,
+                fontSize: 12,
+                color: "var(--text-muted)",
+              }}
+            >
+              <span>
+                共 {sortedRows.length} 条 · 第 {page + 1} / {totalPages} 页
+              </span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  className="icon-btn"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                >
+                  上一页
+                </button>
+                <button
+                  className="icon-btn"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

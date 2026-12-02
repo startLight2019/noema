@@ -8,6 +8,10 @@ import type {
   QueryContract,
   RolePolicyItem,
   DatasourceProfileItem,
+  SessionSummaryItem,
+  StoredTurnItem,
+  PulseSchedulerStatus,
+  SemanticVersionItem,
   SemanticDomainMeta,
   StudioTableMeta,
   TrustedAssetItem,
@@ -395,4 +399,113 @@ export async function exportResultXlsx(payload: {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function fetchSessions(): Promise<SessionSummaryItem[]> {
+  const res = await fetch("/api/v1/sessions");
+  return res.ok ? res.json() : [];
+}
+
+export async function fetchSessionDetail(sessionId: string): Promise<{
+  session: SessionSummaryItem;
+  turns: StoredTurnItem[];
+}> {
+  const res = await fetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "加载会话详情失败");
+  return data;
+}
+
+export async function updateSessionMeta(
+  sessionId: string,
+  payload: { title?: string; is_pinned?: boolean },
+): Promise<SessionSummaryItem> {
+  const res = await fetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "更新会话失败");
+  return data;
+}
+
+export async function deleteSessionRecord(sessionId: string): Promise<void> {
+  const res = await fetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("删除会话失败");
+}
+
+export async function deletePulseRule(ruleId: string): Promise<void> {
+  const res = await fetch(`/api/v1/pulse/rules/${encodeURIComponent(ruleId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("删除监控规则失败");
+}
+
+export async function fetchPulseAlerts(limit = 20): Promise<PulseAlertItem[]> {
+  const res = await fetch(`/api/v1/pulse/alerts?limit=${limit}`);
+  return res.ok ? res.json() : [];
+}
+
+export async function fetchPulseScheduler(): Promise<PulseSchedulerStatus> {
+  const res = await fetch("/api/v1/pulse/scheduler");
+  if (!res.ok) {
+    return {
+      enabled: false,
+      interval_seconds: 300,
+      channel: "generic",
+      webhook_configured: false,
+      last_run_at: null,
+      last_error: null,
+    };
+  }
+  return res.json();
+}
+
+export async function configurePulseScheduler(payload: {
+  enabled: boolean;
+  interval_seconds: number;
+  webhook_url?: string;
+  channel?: "generic" | "wecom" | "feishu";
+}): Promise<PulseSchedulerStatus> {
+  const res = await fetch("/api/v1/pulse/scheduler", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "更新调度配置失败");
+  return data;
+}
+
+export async function extractDocText(payload: {
+  filename: string;
+  content_base64: string;
+}): Promise<{ text: string; blocked_patterns: string[]; warnings: string[] }> {
+  const res = await fetch("/api/v1/docs/extract", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "文档解析失败");
+  return data;
+}
+
+export async function fetchSemanticVersions(): Promise<SemanticVersionItem[]> {
+  const res = await fetch("/api/v1/semantic/versions");
+  return res.ok ? res.json() : [];
+}
+
+export async function rollbackSemanticVersion(
+  versionId: number,
+): Promise<{ ok: boolean; domain: string; yaml_text: string }> {
+  const res = await fetch(`/api/v1/semantic/versions/${versionId}/rollback`, {
+    method: "POST",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "版本回滚失败");
+  return data;
 }

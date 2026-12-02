@@ -112,6 +112,8 @@ def stream_turn(
         return
 
     turn: TurnResult = outcome["turn"]
+    if turn.source != "error":
+        holder.session_store.save_turn(session_id, question, turn)
     trace_id = turn.error_detail.trace_id if turn.error_detail else new_trace_id()
     holder.trace_recorder.record(
         TraceRecord(

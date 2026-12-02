@@ -11,6 +11,7 @@ from noema.core.analytics import (
     export_rows_to_xlsx,
 )
 from noema.core.compiler import assert_read_only_select, compile_exploratory, compile_governed
+from noema.core.doc_parser import extract_text_from_document_bytes
 from noema.core.doc_sanitizer import (
     DraftAuditIssue,
     DraftAuditReport,
@@ -140,6 +141,7 @@ __all__ = [
     "execute_exploratory_query",
     "execute_governed_query",
     "export_rows_to_xlsx",
+    "extract_text_from_document_bytes",
     "investigate_why",
     "load_semantic_domain",
     "profile_to_semantic_domain",

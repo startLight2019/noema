@@ -68,6 +68,13 @@ class SqliteGovernanceStore:
                 markdown_text TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS semantic_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                domain TEXT NOT NULL,
+                yaml_text TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
             """
         )
         self._conn.commit()
@@ -149,7 +156,7 @@ class SqliteGovernanceStore:
             for row in rows
         ]
 
-    def save_semantic_yaml(self, domain: str, yaml_text: str) -> None:
+    def save_semantic_yaml(self, domain: str, yaml_text: str, note: str = "更新语义模型") -> None:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(
             """
@@ -161,7 +168,47 @@ class SqliteGovernanceStore:
             """,
             (domain, yaml_text, now),
         )
+        latest = self._conn.execute(
+            "SELECT yaml_text FROM semantic_versions WHERE domain = ? ORDER BY id DESC LIMIT 1",
+            (domain,),
+        ).fetchone()
+        if latest is None or str(latest["yaml_text"]) != yaml_text:
+            self._conn.execute(
+                "INSERT INTO semantic_versions (domain, yaml_text, note, created_at) VALUES (?, ?, ?, ?)",
+                (domain, yaml_text, note, now),
+            )
         self._conn.commit()
+
+    def list_semantic_versions(self, domain: str | None = None, limit: int = 20) -> list[dict[str, object]]:
+        if domain:
+            rows = self._conn.execute(
+                "SELECT id, domain, note, created_at FROM semantic_versions WHERE domain = ? ORDER BY id DESC LIMIT ?",
+                (domain, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT id, domain, note, created_at FROM semantic_versions ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {"id": int(r["id"]), "domain": str(r["domain"]), "note": str(r["note"]), "created_at": str(r["created_at"])}
+            for r in rows
+        ]
+
+    def get_semantic_version(self, version_id: int) -> dict[str, object] | None:
+        row = self._conn.execute(
+            "SELECT id, domain, yaml_text, note, created_at FROM semantic_versions WHERE id = ?",
+            (version_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "id": int(row["id"]),
+            "domain": str(row["domain"]),
+            "yaml_text": str(row["yaml_text"]),
+            "note": str(row["note"]),
+            "created_at": str(row["created_at"]),
+        }
 
     def load_semantic_yaml(self, domain: str) -> str | None:
         row = self._conn.execute(

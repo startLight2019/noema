@@ -1,25 +1,34 @@
 import { useEffect, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import {
   dismissFeedback,
   fetchFeedback,
+  fetchSemanticVersions,
   fetchSemanticYaml,
   promoteFeedback,
+  rollbackSemanticVersion,
   saveSemanticYaml,
 } from "../api";
-import type { FeedbackItem } from "../types";
+import type { FeedbackItem, SemanticVersionItem } from "../types";
 
 export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () => void }) {
   const [yamlText, setYamlText] = useState("");
+  const [versions, setVersions] = useState<SemanticVersionItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
 
-  useEffect(() => {
+  const loadAll = () => {
     fetchSemanticYaml()
       .then((res) => setYamlText(res.yaml_text))
       .catch((err: Error) => {
         setIsError(true);
         setMsg(err.message);
       });
+    fetchSemanticVersions().then(setVersions).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadAll();
   }, []);
 
   const handleSave = async () => {
@@ -29,10 +38,26 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
       const saved = await saveSemanticYaml(yamlText);
       setYamlText(saved.yaml_text);
       setMsg("已校验并热更新运行时语义模型，立即生效。");
+      loadAll();
       onDomainUpdated();
     } catch (err) {
       setIsError(true);
       setMsg(err instanceof Error ? err.message : "保存失败");
+    }
+  };
+
+  const handleRollback = async (versionId: number) => {
+    setMsg(null);
+    setIsError(false);
+    try {
+      const res = await rollbackSemanticVersion(versionId);
+      setYamlText(res.yaml_text);
+      setMsg(`已成功回滚至语义版本 #${versionId} 并热生效。`);
+      loadAll();
+      onDomainUpdated();
+    } catch (err) {
+      setIsError(true);
+      setMsg(err instanceof Error ? err.message : "回滚失败");
     }
   };
 
@@ -71,6 +96,35 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
         onChange={(e) => setYamlText(e.target.value)}
         spellCheck={false}
       />
+
+      <div style={{ marginTop: 14 }}>
+        <strong style={{ fontSize: 13 }}>历史发布版本与一键回滚</strong>
+        {versions.length === 0 ? (
+          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6 }}>
+            暂无历史发布版本，点击「校验并热更新」或在「数据接入」发布后将自动留存可回滚快照。
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
+            {versions.slice(0, 8).map((v) => (
+              <div
+                key={v.id}
+                className="sql-block"
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px" }}
+              >
+                <span>
+                  <strong className="mono">#{v.id}</strong> · {v.note || "语义更新"}{" "}
+                  <span className="mono" style={{ color: "var(--text-muted)", marginLeft: 8 }}>
+                    {v.created_at.slice(0, 19).replace("T", " ")}
+                  </span>
+                </span>
+                <button className="icon-btn" onClick={() => handleRollback(v.id)}>
+                  <RotateCcw size={12} /> 回滚此版本
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -69,7 +69,25 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             raise HTTPException(status_code=400, detail=f"Invalid semantic model: {exc}") from exc
 
         holder.domain = next_domain
-        holder.store.save_semantic_yaml(next_domain.domain, normalized_yaml)
+        holder.store.save_semantic_yaml(next_domain.domain, normalized_yaml, note="YAML 编辑器保存")
+        return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
+
+    @router.get("/semantic/versions")
+    def list_semantic_versions(limit: int = 20) -> list[dict[str, Any]]:
+        return holder.store.list_semantic_versions(domain=holder.domain.domain, limit=limit)
+
+    @router.post("/semantic/versions/{version_id}/rollback")
+    def rollback_semantic_version(version_id: int) -> dict[str, Any]:
+        ver = holder.store.get_semantic_version(version_id)
+        if ver is None:
+            raise HTTPException(status_code=404, detail=f"未找到语义版本 #{version_id}")
+        parsed = yaml.safe_load(str(ver["yaml_text"]))
+        next_domain = SemanticDomain.model_validate(parsed)
+        normalized_yaml = dump_semantic_domain(next_domain)
+        holder.domain = next_domain
+        holder.store.save_semantic_yaml(
+            next_domain.domain, normalized_yaml, note=f"回滚至版本 #{version_id}"
+        )
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
 
     @router.get("/feedback")

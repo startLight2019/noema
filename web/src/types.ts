@@ -310,3 +310,41 @@ export interface DatasourceProfileItem {
   is_active: boolean;
   updated_at: string;
 }
+
+export interface SessionSummaryItem {
+  id: string;
+  title: string;
+  is_pinned: boolean;
+  turn_count: number;
+  updated_at: string;
+}
+
+export interface StoredTurnItem {
+  id: number;
+  session_id: string;
+  question: string;
+  source: TurnItem["source"];
+  summary: string;
+  contract: QueryContract | null;
+  compiled: CompiledMeta | null;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  snapshot_hash: string;
+  created_at: string;
+}
+
+export interface PulseSchedulerStatus {
+  enabled: boolean;
+  interval_seconds: number;
+  channel: "generic" | "wecom" | "feishu";
+  webhook_configured: boolean;
+  last_run_at: string | null;
+  last_error: string | null;
+}
+
+export interface SemanticVersionItem {
+  id: number;
+  domain: string;
+  note: string;
+  created_at: string;
+}
