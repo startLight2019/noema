@@ -312,6 +312,41 @@ export async function activateStudioDatasource(payload: {
   return data;
 }
 
+export interface DiscoveredRelationItem {
+  source_table: string;
+  source_column: string;
+  target_table: string;
+  target_column: string;
+  join_type: "LEFT" | "INNER";
+  confidence: number;
+  evidence_type: "physical_fk" | "shared_key" | "naming_convention" | "llm_semantic";
+  overlap_ratio?: number | null;
+  reason: string;
+}
+
+export interface RelationAnalyzeResult {
+  analyzed_table_count: number;
+  used_llm: boolean;
+  duration_ms?: number;
+  summary: string;
+  relations: DiscoveredRelationItem[];
+}
+
+export async function analyzeStudioRelations(payload: {
+  tables?: string[];
+  datasource_url?: string;
+  verify_overlap?: boolean;
+}): Promise<RelationAnalyzeResult> {
+  const res = await fetch("/api/v1/studio/relations/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "表关联分析失败");
+  return data;
+}
+
 export async function generateModelingDraft(payload: {
   tables: string[];
   domain_name: string;
@@ -319,6 +354,7 @@ export async function generateModelingDraft(payload: {
   raw_doc_text: string;
   doc_filename?: string;
   datasource_url?: string;
+  confirmed_relations?: DiscoveredRelationItem[];
 }): Promise<ModelingDraftResult> {
   const res = await fetch("/api/v1/studio/modeling/draft", {
     method: "POST",

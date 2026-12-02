@@ -241,7 +241,7 @@ def create_app(
     app.include_router(build_pulse_board_router(holder, resolver))
     app.include_router(build_a2a_router(holder, resolver))
     app.include_router(build_studio_router(holder))
-    app.include_router(build_studio_db_router())
+    app.include_router(build_studio_db_router(holder))
     app.include_router(build_policies_router(holder))
     app.include_router(build_sessions_router(holder))
     app.include_router(build_harness_router(holder))

@@ -56,6 +56,11 @@ from noema.core.profiler import (
     profile_to_semantic_domain,
 )
 from noema.core.pulse import PulseAlert, PulseRule, evaluate_pulse_rule
+from noema.core.relation_discovery import (
+    DiscoveredRelation,
+    apply_confirmed_relations,
+    discover_candidate_relations,
+)
 from noema.core.semantic import dump_semantic_domain, load_semantic_domain
 from noema.core.state import (
     ClarificationOption,
@@ -93,6 +98,7 @@ __all__ = [
     "Dialect",
     "DimensionBreakdown",
     "DimensionDef",
+    "DiscoveredRelation",
     "DocChunk",
     "DocSearchResult",
     "DraftAuditIssue",
@@ -128,6 +134,7 @@ __all__ = [
     "WhyInvestigationReport",
     "WhyInvestigationRequest",
     "apply_column_masks",
+    "apply_confirmed_relations",
     "apply_contract_patch",
     "assert_read_only_select",
     "compile_exploratory",
@@ -136,6 +143,7 @@ __all__ = [
     "compute_period_comparison",
     "compute_shares_and_ranking",
     "compute_snapshot_hash",
+    "discover_candidate_relations",
     "dump_semantic_domain",
     "evaluate_pulse_rule",
     "execute_exploratory_query",

@@ -1,15 +1,20 @@
-"""Studio helper route: discover databases on a target MySQL/PostgreSQL server."""
+"""Studio helper routes: database enumeration and AI-assisted full-DB relation discovery."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.adapters.datasources.sql_adapter import list_server_databases
+from noema.agent.relation_analyzer import analyze_table_relations
+from noema.api.runtime import RuntimeHolder
 from noema.core.models import Dialect
+from noema.core.profiler import TableSchema
 
 logger = logging.getLogger("noema.studio")
 
@@ -24,8 +29,22 @@ class DatabaseDiscoverRequest(BaseModel):
     password: str = ""
 
 
-def build_studio_db_router() -> APIRouter:
-    """Create APIRouter exposing server-level database enumeration."""
+class RelationAnalyzeRequest(BaseModel):
+    """Inspect selected or all tables in the target datasource to infer JOIN relationships."""
+
+    tables: list[str] = Field(default_factory=list)
+    datasource_url: str = ""
+    schema_name: str | None = None
+    verify_overlap: bool = True
+
+
+def _resolve_dialect(ds_url: str) -> Dialect:
+    proto = urlparse(ds_url).scheme.split("+", 1)[0]
+    return "mysql" if proto.startswith("mysql") else "postgres"
+
+
+def build_studio_db_router(holder: RuntimeHolder) -> APIRouter:
+    """Create APIRouter exposing database enumeration and table relation analysis."""
     router = APIRouter(prefix="/api/v1/studio", tags=["studio"])
 
     @router.post("/datasource/databases")
@@ -47,5 +66,53 @@ def build_studio_db_router() -> APIRouter:
 
         logger.info("[STUDIO] 探测数据库列表 dialect=%s host=%s:%s found=%d", payload.dialect, host, port, len(dbs))
         return {"dialect": payload.dialect, "host": host, "port": port, "databases": dbs}
+
+    @router.post("/relations/analyze")
+    def analyze_relations(payload: RelationAnalyzeRequest) -> dict[str, Any]:
+        raw_url = payload.datasource_url.strip()
+        temp_adapter: SqlAlchemyDatasourceAdapter | None = None
+        adapter: Any = holder.adapter
+        if raw_url:
+            temp_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=_resolve_dialect(raw_url))
+            adapter = temp_adapter
+
+        list_fn = getattr(adapter, "list_tables", None)
+        inspect_fn = getattr(adapter, "inspect_table", None)
+        if not callable(list_fn) or not callable(inspect_fn):
+            raise HTTPException(status_code=400, detail="当前适配器不支持全库表结构探测（如内置 SQLite Demo）。")
+
+        try:
+            target_names = [t.strip() for t in payload.tables if t.strip()][:60]
+            if not target_names:
+                target_names = list(list_fn(schema=payload.schema_name))[:60]
+            schemas: list[TableSchema] = []
+            for tbl_name in target_names:
+                try:
+                    schemas.append(inspect_fn(tbl_name, schema=payload.schema_name))
+                except Exception as exc:  # noqa: BLE001 - continue analyzing remaining tables
+                    logger.debug("跳过无法读取的表 %s: %s", tbl_name, exc)
+            if not schemas:
+                raise HTTPException(status_code=400, detail="未找到可供分析的数据表。")
+            result = analyze_table_relations(
+                llm=holder.orchestrator.llm,
+                tables=schemas,
+                adapter=adapter,
+                verify_overlap=payload.verify_overlap,
+            )
+            logger.info(
+                "[STUDIO] 表关联分析 tables=%d found=%d used_llm=%s duration=%dms",
+                result["analyzed_table_count"],
+                len(result["relations"]),
+                result["used_llm"],
+                result["duration_ms"],
+            )
+            return result
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"表关联分析失败：{exc}") from exc
+        finally:
+            if temp_adapter is not None:
+                temp_adapter.dispose()
 
     return router

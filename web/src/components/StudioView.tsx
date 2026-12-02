@@ -11,7 +11,9 @@ import {
   generateModelingDraft,
   inspectStudioDatasource,
   publishModelingDraft,
+  type DiscoveredRelationItem,
 } from "../api";
+import { RelationGraphPanel } from "./RelationGraphPanel";
 import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from "../types";
 
 interface Props {
@@ -36,6 +38,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
   const [tables, setTables] = useState<StudioTableMeta[]>([]);
   const [tableFilter, setTableFilter] = useState("");
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
+  const [confirmedRelations, setConfirmedRelations] = useState<DiscoveredRelationItem[]>([]);
   const [previewTable, setPreviewTable] = useState<StudioTableMeta | null>(null);
   const [domainName, setDomainName] = useState("custom_domain");
   const [rawDocText, setRawDocText] = useState("");
@@ -209,6 +212,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
       setDsName("");
       setDatabase("");
       setDiscoveredDatabases([]);
+      setConfirmedRelations([]);
       setUsername("");
       setPassword("");
       setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
@@ -233,6 +237,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
         text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表），请核对勾选要建模的表。`,
       });
       setDomainName((prev) => (prev === "sales_demo" || prev === "fresh_supply" || !prev ? "custom_domain" : prev));
+      setConfirmedRelations([]);
       loadProfiles();
       await probe("", true);
       onPublished();
@@ -319,6 +324,7 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
         raw_doc_text: rawDocText,
         doc_filename: docFilename,
         datasource_url: resolveConnectionUrl(),
+        confirmed_relations: confirmedRelations,
       });
       setDraft(res);
       setYamlText(res.yaml_text);
@@ -857,6 +863,16 @@ export function StudioView({ onPublished, onGoAsk }: Props) {
           </div>
         </div>
       </section>
+
+      <RelationGraphPanel
+        selectedTables={selectedTables}
+        datasourceUrl={activeConnectionUrl}
+        confirmedRelations={confirmedRelations}
+        onConfirmedChange={setConfirmedRelations}
+        onSelectTables={(names) =>
+          setSelectedTables((prev) => Array.from(new Set([...prev, ...names])))
+        }
+      />
 
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">

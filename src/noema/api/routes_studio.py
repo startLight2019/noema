@@ -19,6 +19,7 @@ from noema.core import (
     MarkdownDocIndex,
     SemanticDomain,
     TableSchema,
+    apply_confirmed_relations,
     dump_semantic_domain,
     sanitize_uploaded_markdown,
     validate_semantic_draft,
@@ -48,6 +49,7 @@ class ModelingDraftRequest(BaseModel):
     doc_filename: str = "uploaded_glossary.md"
     schema_name: str | None = None
     datasource_url: str = ""
+    confirmed_relations: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ModelingPublishRequest(BaseModel):
@@ -218,7 +220,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             if temp_adapter is not None:
                 temp_adapter.dispose()
 
-        _, yaml_text, glossary_md, sanitized, audit, used_llm = generate_semantic_and_glossary_draft(
+        domain_obj, yaml_text, glossary_md, sanitized, audit, used_llm = generate_semantic_and_glossary_draft(
             llm=holder.orchestrator.llm,
             domain_name=payload.domain_name,
             datasource_name=payload.datasource_name,
@@ -228,6 +230,10 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             raw_doc_text=payload.raw_doc_text,
             doc_filename=payload.doc_filename,
         )
+        if payload.confirmed_relations:
+            domain_obj = apply_confirmed_relations(domain_obj, payload.confirmed_relations)
+            yaml_text = dump_semantic_domain(domain_obj)
+            audit = validate_semantic_draft(domain_obj, {t.name: t for t in schemas}, dialect=adapter.dialect)
         return {
             "yaml_text": yaml_text,
             "glossary_md": glossary_md,
