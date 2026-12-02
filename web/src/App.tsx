@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Download, FileText, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { AlertTriangle, Command, Compass, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
   executeContractDirect,
@@ -25,6 +25,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
 import { HarnessView } from "./components/HarnessView";
+import { OnboardingGuide } from "./components/OnboardingGuide";
 import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
 import { SessionSidebar } from "./components/SessionSidebar";
@@ -170,6 +171,7 @@ export function App() {
   const [turns, setTurns] = useState<TurnItem[]>([]);
   const [input, setInput] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [drawerTurnId, setDrawerTurnId] = useState<string | null>(null);
 
   const loadSessions = () => {
@@ -607,6 +609,15 @@ export function App() {
           <button className="icon-btn" onClick={() => setPaletteOpen(true)} title="认证资产与快捷指令 (⌘K)">
             <Command size={13} /> K
           </button>
+          <button
+            className="icon-btn"
+            onClick={() => setGuideOpen((v) => !v)}
+            style={guideOpen ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+            title="3 分钟新手互动引导"
+            aria-label="新手引导"
+          >
+            <HelpCircle size={13} />
+          </button>
           <button className="icon-btn" onClick={() => setDark((d) => !d)} aria-label="切换主题">
             {dark ? <Sun size={13} /> : <Moon size={13} />}
           </button>
@@ -614,6 +625,24 @@ export function App() {
       </header>
 
       <main className="main-container">
+        <OnboardingGuide
+          open={guideOpen}
+          isAdmin={isAdmin}
+          activeRole={activeRole}
+          authMode={modelsState.auth_mode}
+          sampleQuestion={starters[0]}
+          onClose={() => setGuideOpen(false)}
+          onTryAsk={(q) => {
+            setTab("ask");
+            runQuestion(q);
+          }}
+          onOpenBoard={() => setTab("board")}
+          onOpenAdmin={(sub) => {
+            setTab("admin");
+            setAdminSubTab(sub);
+          }}
+          onSwitchRole={handleRoleSwitch}
+        />
         {tab === "board" && (
           <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
         )}
@@ -663,8 +692,8 @@ export function App() {
           <section className="hero-empty">
             <h1>言必有据，问数求真</h1>
             <p>
-              契约优先（Contract-first）的双轨数据智能体。输入 <code>@</code> 可联想已治理指标与维度，按{" "}
-              <code>⌘K</code> 唤起认证资产面板。
+              像问同事一样用中文提问——出图后点击柱子即可继续下钻，输入 <code>@</code> 自动联想指标，按{" "}
+              <code>⌘K</code> 秒出常用报表。
             </p>
             <div className="starter-grid">
               {starters.map((q) => (
@@ -673,6 +702,22 @@ export function App() {
                 </button>
               ))}
             </div>
+            {!guideOpen && (
+              <div style={{ marginTop: 18 }}>
+                <button
+                  className="icon-btn"
+                  style={{
+                    padding: "7px 14px",
+                    borderColor: "var(--governed)",
+                    color: "var(--governed)",
+                    fontWeight: 600,
+                  }}
+                  onClick={() => setGuideOpen(true)}
+                >
+                  <Compass size={13} /> 第一次使用？开启 3 分钟互动上手引导
+                </button>
+              </div>
+            )}
           </section>
         )}
 
