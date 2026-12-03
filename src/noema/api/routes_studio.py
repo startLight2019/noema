@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import urlparse
 
 import yaml
 from fastapi import APIRouter, HTTPException
@@ -13,9 +12,9 @@ from pydantic import BaseModel, Field, ValidationError
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.adapters.storage.auth_store import build_default_roles
 from noema.agent.modeler import generate_semantic_and_glossary_draft
+from noema.api.routes_studio_db import activate_datasource_url, resolve_dialect_and_label
 from noema.api.runtime import RuntimeHolder
 from noema.core import (
-    Dialect,
     MarkdownDocIndex,
     SemanticDomain,
     TableSchema,
@@ -57,16 +56,8 @@ class ModelingPublishRequest(BaseModel):
 
     yaml_text: str = Field(min_length=1)
     glossary_md: str = ""
-
-
-def _mask_url_label(ds_url: str) -> tuple[Dialect, str]:
-    parsed = urlparse(ds_url)
-    proto = parsed.scheme.split("+", 1)[0]
-    dialect: Dialect = "mysql" if proto.startswith("mysql") else "postgres"
-    host = parsed.hostname or "localhost"
-    port = f":{parsed.port}" if parsed.port else ""
-    db_name = parsed.path.lstrip("/") or "default"
-    return dialect, f"{proto} · {host}{port}/{db_name}"
+    datasource_url: str = ""
+    datasource_name: str = ""
 
 
 def _inspect_adapter_tables(adapter: Any, schema_name: str | None) -> list[dict[str, Any]]:
@@ -102,7 +93,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
     def inspect_datasource(payload: DatasourceProbeRequest) -> dict[str, Any]:
         raw_url = payload.url.strip()
         if raw_url:
-            dialect, label = _mask_url_label(raw_url)
+            dialect, label = resolve_dialect_and_label(raw_url)
             temp_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=dialect)
             try:
                 tables = _inspect_adapter_tables(temp_adapter, payload.schema_name)
@@ -151,37 +142,31 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
     @router.post("/datasource/activate")
     def activate_datasource(payload: DatasourceProbeRequest) -> dict[str, Any]:
         raw_url = payload.url.strip()
-        if payload.profile_id and not raw_url:
-            found = holder.datasource_store.get_profile_url(payload.profile_id)
-            if found is None:
-                raise HTTPException(status_code=404, detail=f"未找到数据源 {payload.profile_id!r}")
-            summary, raw_url = found
-            dialect, label = summary.dialect, summary.label
-        elif raw_url:
-            dialect, label = _mask_url_label(raw_url)
-        else:
+        if raw_url:
+            dialect, label, tables, profile_dict = activate_datasource_url(
+                holder, raw_url, name=payload.name, schema_name=payload.schema_name
+            )
+            return {"ok": True, "dialect": dialect, "datasource": label, "table_count": len(tables), "profile": profile_dict}
+        if not payload.profile_id:
             raise HTTPException(status_code=400, detail="请提供只读数据库连接 URL 或已保存的数据源 ID。")
-
-        next_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=dialect)
+        found = holder.datasource_store.get_profile_url(payload.profile_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"未找到数据源 {payload.profile_id!r}")
+        summary, saved_url = found
+        next_adapter = SqlAlchemyDatasourceAdapter(saved_url, dialect=summary.dialect)
         try:
             tables = next_adapter.list_tables(schema=payload.schema_name)
         except Exception as exc:
             next_adapter.dispose()
             raise HTTPException(status_code=400, detail=f"连接测试失败：{exc}") from exc
-
-        if payload.profile_id and not payload.url.strip():
-            activated = holder.datasource_store.activate_profile(payload.profile_id)
-            assert activated is not None
-            profile, _ = activated
-        else:
-            profile = holder.datasource_store.save_and_activate(
-                raw_url, name=payload.name, dialect=dialect, label=label
-            )
+        activated = holder.datasource_store.activate_profile(payload.profile_id)
+        assert activated is not None
+        profile, _ = activated
         dispose_fn = getattr(holder.adapter, "dispose", None)
-        holder.adapter, holder.datasource_label = next_adapter, label
+        holder.adapter, holder.datasource_label = next_adapter, summary.label
         if callable(dispose_fn):
             dispose_fn()
-        return {"ok": True, "dialect": dialect, "datasource": label, "table_count": len(tables), "profile": profile.model_dump(mode="json")}
+        return {"ok": True, "dialect": summary.dialect, "datasource": summary.label, "table_count": len(tables), "profile": profile.model_dump(mode="json")}
 
     @router.post("/modeling/draft")
     def generate_modeling_draft(payload: ModelingDraftRequest) -> dict[str, Any]:
@@ -189,7 +174,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         temp_adapter: SqlAlchemyDatasourceAdapter | None = None
         adapter: Any = holder.adapter
         if raw_url:
-            dialect, _ = _mask_url_label(raw_url)
+            dialect, _ = resolve_dialect_and_label(raw_url)
             temp_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=dialect)
             adapter = temp_adapter
 
@@ -252,6 +237,10 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         except (yaml.YAMLError, ValidationError, Exception) as exc:
             raise HTTPException(status_code=400, detail=f"语义模型校验失败：{exc}") from exc
 
+        raw_ds_url = payload.datasource_url.strip()
+        if raw_ds_url:
+            activate_datasource_url(holder, raw_ds_url, name=payload.datasource_name.strip())
+
         inspect_fn = getattr(holder.adapter, "inspect_table", None)
         if callable(inspect_fn):
             schema_map: dict[str, TableSchema] = {}
@@ -286,7 +275,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             if role.role_id != "ADMIN":
                 holder.role_store.save_role(role)
 
-        return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
+        return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml, "datasource": holder.datasource_label}
 
     @router.get("/glossary")
     def get_active_glossary() -> dict[str, Any]:

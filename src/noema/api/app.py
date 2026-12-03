@@ -16,6 +16,7 @@ from noema.adapters.storage.audit_store import SqliteAuditStore
 from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
+from noema.adapters.storage.llm_store import SqliteLlmStore
 from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
@@ -26,6 +27,7 @@ from noema.api.routes_analysis import build_analysis_router
 from noema.api.routes_governance import build_governance_router
 from noema.api.routes_harness import build_harness_router
 from noema.api.routes_im_bot import build_im_bot_router
+from noema.api.routes_models import build_models_router
 from noema.api.routes_policies import build_policies_router
 from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.routes_sessions import build_sessions_router
@@ -84,6 +86,8 @@ def create_app(
     datasource_label: str = "sqlite · demo_sales.db",
     role_store: SqliteRoleAuthStore | None = None,
     datasource_store: SqliteDatasourceStore | None = None,
+    llm_store: SqliteLlmStore | None = None,
+    env_llm_configs: dict[str, tuple[str, str]] | None = None,
     session_store: SqliteSessionStore | None = None,
     audit_store: AuditSink | None = None,
     auth_mode: Literal["dev", "jwt"] = "dev",
@@ -94,6 +98,7 @@ def create_app(
     b_store = board_store or SqliteBoardStore(":memory:")
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
     ds_store = datasource_store or SqliteDatasourceStore(":memory:")
+    m_store = llm_store or SqliteLlmStore(":memory:")
     s_store = session_store or SqliteSessionStore(":memory:")
     a_store = audit_store or SqliteAuditStore(":memory:")
     resolver = auth_provider or DynamicRoleAuthProvider(r_store)
@@ -111,6 +116,8 @@ def create_app(
         datasource_label=datasource_label,
         role_store=r_store,
         datasource_store=ds_store,
+        llm_store=m_store,
+        env_llm_configs=dict(env_llm_configs or {}),
         session_store=s_store,
         audit_store=a_store,
         auth_mode=auth_mode,
@@ -237,6 +244,7 @@ def create_app(
 
     install_runtime_logging(app)
     app.include_router(build_governance_router(holder))
+    app.include_router(build_models_router(holder))
     app.include_router(build_analysis_router(holder, resolver))
     app.include_router(build_pulse_board_router(holder, resolver))
     app.include_router(build_a2a_router(holder, resolver))

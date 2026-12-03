@@ -38,9 +38,45 @@ class RelationAnalyzeRequest(BaseModel):
     verify_overlap: bool = True
 
 
+def resolve_dialect_and_label(ds_url: str) -> tuple[Dialect, str]:
+    parsed = urlparse(ds_url)
+    proto = parsed.scheme.split("+", 1)[0]
+    dialect: Dialect = "mysql" if proto.startswith("mysql") else "postgres"
+    host = parsed.hostname or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    db_name = parsed.path.lstrip("/") or "default"
+    return dialect, f"{proto} · {host}{port}/{db_name}"
+
+
 def _resolve_dialect(ds_url: str) -> Dialect:
-    proto = urlparse(ds_url).scheme.split("+", 1)[0]
-    return "mysql" if proto.startswith("mysql") else "postgres"
+    return resolve_dialect_and_label(ds_url)[0]
+
+
+def activate_datasource_url(
+    holder: RuntimeHolder,
+    raw_url: str,
+    *,
+    name: str = "",
+    schema_name: str | None = None,
+) -> tuple[Dialect, str, list[str], dict[str, Any]]:
+    """Test, encrypt-save, and hot-swap holder.adapter to raw_url."""
+    dialect, label = resolve_dialect_and_label(raw_url)
+    next_adapter = SqlAlchemyDatasourceAdapter(raw_url, dialect=dialect)
+    try:
+        tables = next_adapter.list_tables(schema=schema_name)
+    except Exception as exc:
+        next_adapter.dispose()
+        raise HTTPException(status_code=400, detail=f"连接数据源失败：{exc}") from exc
+
+    profile = holder.datasource_store.save_and_activate(
+        raw_url, name=name, dialect=dialect, label=label
+    )
+    dispose_fn = getattr(holder.adapter, "dispose", None)
+    holder.adapter, holder.datasource_label = next_adapter, label
+    if callable(dispose_fn):
+        dispose_fn()
+    logger.info("[STUDIO] 已切换活跃数据源 datasource=%s dialect=%s tables=%d", label, dialect, len(tables))
+    return dialect, label, tables, profile.model_dump(mode="json")
 
 
 def build_studio_db_router(holder: RuntimeHolder) -> APIRouter:

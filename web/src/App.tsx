@@ -25,6 +25,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
 import { HarnessView } from "./components/HarnessView";
+import { ModelConfigView } from "./components/ModelConfigView";
 import { OnboardingGuide } from "./components/OnboardingGuide";
 import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
@@ -178,7 +179,7 @@ export function App() {
   const [dark, setDark] = useState(false);
   const [tab, setTab] = useState<"ask" | "board" | "why" | "admin">("ask");
   const [adminSubTab, setAdminSubTab] = useState<
-    "studio" | "semantic" | "policies" | "calibration" | "audit" | "harness"
+    "studio" | "semantic" | "policies" | "models" | "calibration" | "audit" | "harness"
   >("studio");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId, setSessionId] = useState(
@@ -676,6 +677,11 @@ export function App() {
                 name="model_switcher"
                 value={modelsState.active_model}
                 onChange={(e) => {
+                  if (e.target.value === "__MANAGE_MODELS__") {
+                    setTab("admin");
+                    setAdminSubTab("models");
+                    return;
+                  }
                   switchActiveModel(e.target.value)
                     .then((next) => setModelsState(next))
                     .catch(() => { });
@@ -686,8 +692,22 @@ export function App() {
                     {m}
                   </option>
                 ))}
+                {isAdmin && <option value="__MANAGE_MODELS__">＋ 配置 / 追加模型…</option>}
               </select>
             </label>
+          ) : isAdmin ? (
+            <button
+              type="button"
+              className="badge exploratory"
+              style={{ cursor: "pointer", border: "1px dashed var(--governed)" }}
+              onClick={() => {
+                setTab("admin");
+                setAdminSubTab("models");
+              }}
+              title="当前未配置大模型，点击前往配置 OpenAI 兼容模型"
+            >
+              未配置模型 · 去配置
+            </button>
           ) : (
             <span className="badge exploratory" style={{ cursor: "default" }}>
               演示规划器
@@ -742,6 +762,7 @@ export function App() {
                   ["studio", "数据接入"],
                   ["semantic", "语义建模"],
                   ["policies", "权限中心"],
+                  ["models", "模型配置"],
                   ["calibration", "校准队列"],
                   ["audit", "审计报表"],
                   ["harness", "评测门禁"],
@@ -778,6 +799,9 @@ export function App() {
                 onRolesChanged={loadMeta}
                 onJumpToAsk={() => setTab("ask")}
               />
+            )}
+            {tab === "admin" && adminSubTab === "models" && (
+              <ModelConfigView onModelsUpdated={loadMeta} />
             )}
             {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
             {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}

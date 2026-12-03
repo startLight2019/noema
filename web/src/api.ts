@@ -194,6 +194,59 @@ export async function switchActiveModel(model: string): Promise<ModelsState> {
   return data;
 }
 
+export interface LlmConfigItem {
+  id: string;
+  name: string;
+  model: string;
+  base_url: string;
+  source: "env" | "ui";
+  readonly: boolean;
+  overridden_by_env: boolean;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface LlmConfigsResponse {
+  mode: "llm" | "demo";
+  active_model: string;
+  models: string[];
+  configs: LlmConfigItem[];
+}
+
+export async function fetchLlmConfigs(): Promise<LlmConfigsResponse> {
+  const res = await fetch("/api/v1/models/configs");
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "获取模型配置失败");
+  return data;
+}
+
+export async function saveLlmConfig(payload: {
+  name?: string;
+  base_url: string;
+  api_key: string;
+  model: string;
+  activate?: boolean;
+  test_connection?: boolean;
+}): Promise<LlmConfigsResponse & { ok: boolean; overridden_by_env: boolean }> {
+  const res = await fetch("/api/v1/models/configs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "保存模型配置失败");
+  return data;
+}
+
+export async function deleteLlmConfig(profileId: string): Promise<LlmConfigsResponse> {
+  const res = await fetch(`/api/v1/models/configs/${encodeURIComponent(profileId)}`, {
+    method: "DELETE",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "删除模型配置失败");
+  return data;
+}
+
 export async function runWhyInvestigation(payload: {
   dataset: string;
   metric: string;
@@ -369,7 +422,9 @@ export async function generateModelingDraft(payload: {
 export async function publishModelingDraft(payload: {
   yaml_text: string;
   glossary_md: string;
-}): Promise<{ ok: boolean; domain: string; yaml_text: string }> {
+  datasource_url?: string;
+  datasource_name?: string;
+}): Promise<{ ok: boolean; domain: string; yaml_text: string; datasource?: string }> {
   const res = await fetch("/api/v1/studio/modeling/publish", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

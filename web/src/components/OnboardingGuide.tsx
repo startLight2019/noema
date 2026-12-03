@@ -10,7 +10,7 @@ interface Props {
   onClose: () => void;
   onTryAsk: (question: string) => void;
   onOpenBoard: () => void;
-  onOpenAdmin: (sub: "studio" | "semantic" | "policies" | "calibration" | "audit" | "harness") => void;
+  onOpenAdmin: (sub: "studio" | "semantic" | "policies" | "models" | "calibration" | "audit" | "harness") => void;
   onSwitchRole: (roleId: string) => void;
 }
 

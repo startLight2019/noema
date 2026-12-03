@@ -25,6 +25,7 @@ from noema.adapters.storage import (
     SqliteSessionStore,
 )
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
+from noema.adapters.storage.llm_store import SqliteLlmStore
 from noema.agent import (
     LlmClient,
     NoemaOrchestrator,
@@ -132,20 +133,29 @@ def load_dotenv(env_path: Path) -> None:
             os.environ[key] = value
 
 
-def _select_llm() -> tuple[LlmClient, Literal["llm", "demo"], list[str], str]:
+def _select_llm(
+    llm_store: SqliteLlmStore | None = None,
+) -> tuple[LlmClient, Literal["llm", "demo"], list[str], str, dict[str, tuple[str, str]]]:
     api_key = os.environ.get("NOEMA_LLM_API_KEY", "").strip()
-    base_url = os.environ.get("NOEMA_LLM_BASE_URL", "").strip()
-    raw_models = [
-        m.strip() for m in os.environ.get("NOEMA_LLM_MODELS", "").split(",") if m.strip()
-    ]
-    default_model = os.environ.get("NOEMA_LLM_MODEL", "").strip() or (
-        raw_models[0] if raw_models else ""
-    )
+    base_url = os.environ.get("NOEMA_LLM_BASE_URL", "").strip().rstrip("/")
+    raw_models = [m.strip() for m in os.environ.get("NOEMA_LLM_MODELS", "").split(",") if m.strip()]
+    default_model = os.environ.get("NOEMA_LLM_MODEL", "").strip() or (raw_models[0] if raw_models else "")
+    env_configs: dict[str, tuple[str, str]] = {}
     if api_key and base_url and default_model:
-        models = list(dict.fromkeys([default_model, *raw_models]))
-        client = OpenAICompatibleClient(base_url=base_url, api_key=api_key, model=default_model)
-        return client, "llm", models, default_model
-    return RuleBasedDemoLlm(), "demo", [], "RuleBasedDemoLlm"
+        env_configs = {m: (base_url, api_key) for m in dict.fromkeys([default_model, *raw_models])}
+    ui_models = [p.model for p in (llm_store.list_profiles() if llm_store else []) if p.model not in env_configs]
+    merged = list(dict.fromkeys([*env_configs.keys(), *ui_models]))
+    if env_configs:
+        return OpenAICompatibleClient(base_url=base_url, api_key=api_key, model=default_model), "llm", merged, default_model, env_configs
+    if llm_store is not None and ui_models:
+        try:
+            active_ui = llm_store.get_active_secret() or llm_store.get_by_model_secret(ui_models[0])
+            if active_ui is not None:
+                summary, saved_key = active_ui
+                return OpenAICompatibleClient(base_url=summary.base_url, api_key=saved_key, model=summary.model), "llm", merged, summary.model, env_configs
+        except ValueError as exc:
+            logging.getLogger("noema.server").warning("已忽略损坏的持久化大模型凭证：%s", exc)
+    return RuleBasedDemoLlm(), "demo", [], "RuleBasedDemoLlm", env_configs
 
 
 def _select_adapter(
@@ -217,7 +227,8 @@ def build_runtime_app(
                 golden_examples=(*knowledge.golden_examples, *matching),
             )
 
-    llm_client, llm_mode, available_models, active_model = _select_llm()
+    llm_store = SqliteLlmStore(str(active_dir / "noema_llms.db"))
+    llm_client, llm_mode, available_models, active_model, env_llm_configs = _select_llm(llm_store)
     orchestrator = NoemaOrchestrator(llm=llm_client, knowledge=knowledge)
     datasource_store = SqliteDatasourceStore(str(active_dir / "noema_datasources.db"))
     adapter, datasource_label = _select_adapter(active_dir, datasource_store)
@@ -248,31 +259,17 @@ def build_runtime_app(
         domain.domain, len(domain.datasets), datasource_label, adapter.dialect, llm_mode, active_model, auth_mode,
     )
     return create_app(
-        orchestrator=orchestrator,
-        domain=domain,
-        adapter=adapter,
-        auth_provider=auth_provider,
-        store=store,
-        board_store=board_store,
-        doc_index=doc_index,
-        llm_mode=llm_mode,
-        available_models=available_models,
-        active_model=active_model,
-        trace_recorder=trace_recorder,
-        datasource_label=datasource_label,
-        role_store=role_store,
-        datasource_store=datasource_store,
-        session_store=session_store,
-        audit_store=audit_store,
-        auth_mode=auth_mode,
+        orchestrator=orchestrator, domain=domain, adapter=adapter, auth_provider=auth_provider,
+        store=store, board_store=board_store, doc_index=doc_index, llm_mode=llm_mode,
+        available_models=available_models, active_model=active_model, trace_recorder=trace_recorder,
+        datasource_label=datasource_label, role_store=role_store, datasource_store=datasource_store,
+        llm_store=llm_store, env_llm_configs=env_llm_configs, session_store=session_store,
+        audit_store=audit_store, auth_mode=auth_mode,
     )
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     load_dotenv(_ROOT / ".env")
     host = os.environ.get("NOEMA_HOST", "127.0.0.1")
     port = int(os.environ.get("NOEMA_PORT", "8088"))

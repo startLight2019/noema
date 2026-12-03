@@ -91,6 +91,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
   const [dsUrl, setDsUrl] = useState("");
   const [profiles, setProfiles] = useState<DatasourceProfileItem[]>([]);
   const [activeLabel, setActiveLabel] = useState("");
+  const [previewLabel, setPreviewLabel] = useState("");
   const [dialect, setDialect] = useState("");
   const [tables, setTables] = useState<StudioTableMeta[]>([]);
   const [tableFilter, setTableFilter] = useState("");
@@ -165,7 +166,12 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
     try {
       const targetUrl = urlOverride !== undefined ? urlOverride : resolveConnectionUrl();
       const res = await inspectStudioDatasource({ url: targetUrl });
-      setActiveLabel(res.datasource);
+      if (targetUrl.trim()) {
+        setPreviewLabel(res.datasource);
+      } else {
+        setActiveLabel(res.datasource);
+        setPreviewLabel("");
+      }
       setDialect(res.dialect);
       setTables(res.tables);
       const validSet = new Set(res.tables.map((t) => t.name));
@@ -211,9 +217,9 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
 
   useEffect(() => {
     if (!domainNameEdited) {
-      setDomainName(inferSmartDomainName(selectedTables, activeLabel));
+      setDomainName(inferSmartDomainName(selectedTables, previewLabel || activeLabel));
     }
-  }, [selectedTables, activeLabel, domainNameEdited]);
+  }, [selectedTables, previewLabel, activeLabel, domainNameEdited]);
 
   const handleDiscoverDatabases = async () => {
     if (!host.trim() || !username.trim()) {
@@ -409,7 +415,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
       const res = await generateModelingDraft({
         tables: selectedTables,
         domain_name: domainNameEdited ? domainName.trim() : "",
-        datasource_name: activeLabel.split("/").pop() || "custom_db",
+        datasource_name: (previewLabel || activeLabel).split("/").pop() || "custom_db",
         raw_doc_text: rawDocText,
         doc_filename: docFilename,
         datasource_url: resolveConnectionUrl(),
@@ -440,11 +446,22 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
   const handlePublish = async () => {
     setBusy("publish");
     try {
-      const res = await publishModelingDraft({ yaml_text: yamlText, glossary_md: glossaryMd });
+      const targetUrl = resolveConnectionUrl();
+      const res = await publishModelingDraft({
+        yaml_text: yamlText,
+        glossary_md: glossaryMd,
+        datasource_url: targetUrl || undefined,
+        datasource_name: dsName.trim() || undefined,
+      });
       setPublishedDomain(res.domain);
+      if (res.datasource) {
+        setActiveLabel(res.datasource);
+        setPreviewLabel("");
+        loadProfiles();
+      }
       notifyToast({
         ok: true,
-        text: `已热发布语义域「${res.domain}」与业务词典，问数台与默认角色权限已实时刷新！`,
+        text: `已热发布语义域「${res.domain}」与业务词典（数据源：${res.datasource || activeLabel}），问数台与默认角色权限已实时刷新！`,
         actionLabel: onGoAsk ? "立即去问数台提问 →" : undefined,
         onAction: onGoAsk,
       });
@@ -520,6 +537,22 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               当前活跃：<span className="mono">{activeLabel || "加载中…"}</span>（{dialect || "-"}）。支持按表单填写 MySQL / PostgreSQL 信息或切换连接串探测表结构并热切换。
             </div>
+            {previewLabel && previewLabel !== activeLabel && (
+              <div
+                style={{
+                  marginTop: 6,
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  fontSize: 12,
+                  background: "var(--surface-subtle)",
+                  border: "1px solid var(--governed)",
+                  color: "var(--governed)",
+                }}
+              >
+                当前预览库：<span className="mono">{previewLabel}</span>（后端当前活跃库：
+                <span className="mono">{activeLabel || "-"}</span>；点击「保存并设为当前库」或「校验并热发布」时将自动切换）
+              </div>
+            )}
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
             <button
