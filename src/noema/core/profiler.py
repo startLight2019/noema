@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
+
 from noema.core.models import (
     DimensionDef,
     FrozenModel,
@@ -13,6 +16,55 @@ from noema.core.models import (
 
 _TIME_TYPES = ("date", "datetime", "timestamp")
 _NUMERIC_TYPES = ("int", "bigint", "smallint", "decimal", "numeric", "float", "double", "real")
+_TBL_PREFIXES = ("ads_", "dws_", "dwd_", "ods_", "dim_", "fact_", "t_", "tb_", "biz_", "sys_")
+_DOMAIN_SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+
+
+def normalize_domain_slug(raw: str) -> str:
+    """Normalize arbitrary text into a valid snake_case SemanticDomain identifier."""
+    cleaned = re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
+    if cleaned and cleaned[0].isdigit():
+        cleaned = f"d_{cleaned}"
+    cleaned = cleaned[:40].strip("_")
+    return cleaned if _DOMAIN_SLUG_RE.match(cleaned) else ""
+
+
+def _strip_table_prefix(table_name: str) -> str:
+    low = table_name.strip().lower()
+    for pfx in _TBL_PREFIXES:
+        if low.startswith(pfx) and len(low) > len(pfx):
+            return low[len(pfx) :]
+    return low
+
+
+def infer_domain_name(
+    tables: list[TableSchema] | tuple[TableSchema, ...],
+    datasource_name: str = "",
+) -> str:
+    """Derive a meaningful SemanticDomain identifier from table stems or datasource label."""
+    stems = [_strip_table_prefix(t.name) for t in tables if t.name.strip()]
+    if len(stems) == 1:
+        single = normalize_domain_slug(stems[0])
+        if single:
+            return single
+    elif len(stems) > 1:
+        head_counts = Counter(
+            tok for stem in stems if (tok := stem.split("_", 1)[0]) and len(tok) >= 2
+        )
+        if head_counts:
+            top_tok, count = head_counts.most_common(1)[0]
+            if count >= 2:
+                multi = normalize_domain_slug(f"{top_tok}_domain")
+                if multi:
+                    return multi
+    ds_slug = normalize_domain_slug(datasource_name)
+    if ds_slug and ds_slug not in ("demo_sales_db", "custom_db", "default", "sales", "sales_demo"):
+        return ds_slug
+    if stems:
+        fallback = normalize_domain_slug(f"{stems[0]}_domain")
+        if fallback:
+            return fallback
+    return "custom_domain"
 
 
 class ColumnSchema(FrozenModel):

@@ -17,7 +17,12 @@ from noema.core.doc_sanitizer import (
     validate_semantic_draft,
 )
 from noema.core.models import Dialect, MetricDef, SemanticDataset, SemanticDomain
-from noema.core.profiler import TableSchema, profile_to_semantic_domain
+from noema.core.profiler import (
+    TableSchema,
+    infer_domain_name,
+    normalize_domain_slug,
+    profile_to_semantic_domain,
+)
 from noema.core.semantic import dump_semantic_domain
 
 logger = logging.getLogger("noema.modeler")
@@ -28,6 +33,7 @@ _SYSTEM_PROMPT = """你是 Noema（格物问数）的企业语义建模专家。
 
 为了极速返回并避免重复输出全表结构，你必须严格只输出一个轻量**增量补丁 JSON**（不要 Markdown 代码围栏以外的多余文本）：
 {
+  "domain_name": "<可选，2~3个英文小写下划线词精准概括该业务域，如 fresh_retail_sales>",
   "domain_description": "<一句话中文业务域描述>",
   "datasets": [
     {
@@ -178,7 +184,9 @@ def _compact_table_summary(
     return summaries
 
 
-def _apply_llm_patch(raw_out: dict[str, Any], baseline: SemanticDomain) -> SemanticDomain:
+def _apply_llm_patch(
+    raw_out: dict[str, Any], baseline: SemanticDomain, *, allow_rename: bool = False
+) -> SemanticDomain:
     """Deterministically merge lightweight LLM deltas into the profiled baseline."""
     patch_map: dict[str, dict[str, Any]] = {}
     for item in raw_out.get("datasets") or []:
@@ -237,33 +245,27 @@ def _apply_llm_patch(raw_out: dict[str, Any], baseline: SemanticDomain) -> Seman
                 }
             )
         )
+    llm_domain = normalize_domain_slug(str(raw_out.get("domain_name") or "")) if allow_rename else ""
+    next_domain = llm_domain if llm_domain and llm_domain not in ("auto", "custom_domain") else baseline.domain
     return baseline.model_copy(
-        update={
-            "description": str(raw_out.get("domain_description") or baseline.description),
-            "datasets": tuple(next_datasets),
-        }
+        update={"domain": next_domain, "description": str(raw_out.get("domain_description") or baseline.description), "datasets": tuple(next_datasets)}
     )
 
 
 def generate_semantic_and_glossary_draft(
-    *,
-    llm: LlmClient | None,
-    domain_name: str,
-    datasource_name: str,
-    dialect: Dialect,
-    tables: list[TableSchema],
-    samples_by_table: dict[str, dict[str, list[str]]],
-    raw_doc_text: str,
-    doc_filename: str = "uploaded_glossary.md",
+    *, llm: LlmClient | None, domain_name: str, datasource_name: str, dialect: Dialect,
+    tables: list[TableSchema], samples_by_table: dict[str, dict[str, list[str]]],
+    raw_doc_text: str, doc_filename: str = "uploaded_glossary.md",
 ) -> tuple[SemanticDomain, str, str, SanitizedDocResult, DraftAuditReport, bool]:
     """Generate a SemanticDomain YAML + normalized glossary draft with deterministic checks."""
-    baseline = profile_to_semantic_domain(domain_name, datasource_name, tables, samples_by_table)
+    raw_name = domain_name.strip()
+    auto_naming = raw_name in ("", "auto", "custom_domain")
+    effective_name = infer_domain_name(tables, datasource_name) if auto_naming else raw_name
+    baseline = profile_to_semantic_domain(effective_name, datasource_name, tables, samples_by_table)
     sanitized = sanitize_uploaded_markdown(raw_doc_text, filename=doc_filename)
-
     domain = baseline
     glossary_md = _default_glossary_markdown(baseline, sanitized.cleaned_text)
     used_llm = False
-
     if llm is not None and not isinstance(llm, RuleBasedDemoLlm):
         payload = {
             "tables": _compact_table_summary(tables, baseline, samples_by_table),
@@ -273,10 +275,12 @@ def generate_semantic_and_glossary_draft(
             raw_out = llm.complete_json(_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
             if isinstance(raw_out.get("semantic_domain"), dict):
                 normalized_dom = _normalize_llm_domain(raw_out["semantic_domain"], baseline)
+                if not auto_naming:
+                    normalized_dom["domain"] = baseline.domain
                 domain = SemanticDomain.model_validate(normalized_dom)
                 used_llm = True
-            elif isinstance(raw_out.get("datasets"), list) or raw_out.get("domain_description"):
-                domain = _apply_llm_patch(raw_out, baseline)
+            elif isinstance(raw_out.get("datasets"), list) or raw_out.get("domain_description") or raw_out.get("domain_name"):
+                domain = _apply_llm_patch(raw_out, baseline, allow_rename=auto_naming)
                 used_llm = True
             sections = raw_out.get("glossary_sections")
             if isinstance(sections, list) and sections:
@@ -289,8 +293,6 @@ def generate_semantic_and_glossary_draft(
             domain = baseline
             glossary_md = _default_glossary_markdown(baseline, sanitized.cleaned_text)
             used_llm = False
-
     schema_map = {t.name: t for t in tables}
     audit = validate_semantic_draft(domain, schema_map, dialect=dialect)
-    yaml_text = dump_semantic_domain(domain)
-    return domain, yaml_text, glossary_md, sanitized, audit, used_llm
+    return domain, dump_semantic_domain(domain), glossary_md, sanitized, audit, used_llm

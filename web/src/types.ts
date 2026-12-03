@@ -270,6 +270,7 @@ export interface DraftAuditIssueMeta {
 }
 
 export interface ModelingDraftResult {
+  domain?: string;
   yaml_text: string;
   glossary_md: string;
   used_llm: boolean;

@@ -26,15 +26,54 @@ function isBuiltinDemoDomain(name?: string): boolean {
   return !name || name === "sales" || name === "sales_demo";
 }
 
-function suggestDomainFromDatasource(label: string): string {
-  const tail = label.split("/").pop()?.trim() || "";
-  if (!tail || tail.includes("demo_sales.db")) return "custom_domain";
-  const cleaned = tail
+function normalizeSlug(raw: string): string {
+  return raw
+    .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (!cleaned || isBuiltinDemoDomain(cleaned)) return "custom_domain";
-  return cleaned;
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+}
+
+function inferSmartDomainName(selectedTables: string[], datasourceLabel: string): string {
+  const prefixes = ["ads_", "dws_", "dwd_", "ods_", "dim_", "fact_", "t_", "tb_", "biz_", "sys_"];
+  const strip = (name: string) => {
+    const low = name.trim().toLowerCase();
+    for (const pfx of prefixes) {
+      if (low.startsWith(pfx) && low.length > pfx.length) return low.slice(pfx.length);
+    }
+    return low;
+  };
+  const stems = selectedTables.map(strip).filter(Boolean);
+  if (stems.length === 1) {
+    const s = normalizeSlug(stems[0]);
+    if (s) return s;
+  } else if (stems.length > 1) {
+    const counts = new Map<string, number>();
+    for (const stem of stems) {
+      const head = stem.split("_")[0];
+      if (head && head.length >= 2) {
+        counts.set(head, (counts.get(head) || 0) + 1);
+      }
+    }
+    let bestHead = "";
+    let bestCount = 0;
+    for (const [k, v] of counts.entries()) {
+      if (v > bestCount) {
+        bestHead = k;
+        bestCount = v;
+      }
+    }
+    if (bestCount >= 2) {
+      return `${normalizeSlug(bestHead)}_domain`;
+    }
+  }
+  const tail = datasourceLabel.split("/").pop()?.trim() || "";
+  if (tail && !tail.includes("demo_sales.db")) {
+    const ds = normalizeSlug(tail);
+    if (ds && !isBuiltinDemoDomain(ds)) return ds;
+  }
+  return stems.length > 0 ? `${normalizeSlug(stems[0])}_domain` : "";
 }
 
 export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
@@ -56,7 +95,8 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [confirmedRelations, setConfirmedRelations] = useState<DiscoveredRelationItem[]>([]);
   const [previewTable, setPreviewTable] = useState<StudioTableMeta | null>(null);
-  const [domainName, setDomainName] = useState("custom_domain");
+  const [domainName, setDomainName] = useState("");
+  const [domainNameEdited, setDomainNameEdited] = useState(false);
   const [rawDocText, setRawDocText] = useState("");
   const [docFilename, setDocFilename] = useState("business_notes.md");
   const [draft, setDraft] = useState<ModelingDraftResult | null>(null);
@@ -119,11 +159,6 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       setActiveLabel(res.datasource);
       setDialect(res.dialect);
       setTables(res.tables);
-      setDomainName((prev) =>
-        isBuiltinDemoDomain(prev) || prev === "custom_domain"
-          ? suggestDomainFromDatasource(res.datasource)
-          : prev,
-      );
       const validSet = new Set(res.tables.map((t) => t.name));
       if (resetSelection) {
         setSelectedTables(res.tables.length > 0 ? [res.tables[0].name] : []);
@@ -158,11 +193,18 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       .then((g) => {
         if (!isBuiltinDemoDomain(g.domain)) {
           setDomainName(g.domain);
+          setDomainNameEdited(true);
           if (g.glossary_md) setRawDocText(g.glossary_md);
         }
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!domainNameEdited) {
+      setDomainName(inferSmartDomainName(selectedTables, activeLabel));
+    }
+  }, [selectedTables, activeLabel, domainNameEdited]);
 
   const handleDiscoverDatabases = async () => {
     if (!host.trim() || !username.trim()) {
@@ -251,7 +293,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       setConfirmedRelations([]);
       setUsername("");
       setPassword("");
-      setDomainName(suggestDomainFromDatasource(res.datasource));
+      setDomainNameEdited(false);
       loadProfiles();
       await probe("", true);
       onPublished();
@@ -272,7 +314,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
         ok: true,
         text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表），请核对勾选要建模的表。`,
       });
-      setDomainName(suggestDomainFromDatasource(res.datasource));
+      setDomainNameEdited(false);
       setConfirmedRelations([]);
       loadProfiles();
       await probe("", true);
@@ -355,7 +397,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
     try {
       const res = await generateModelingDraft({
         tables: selectedTables,
-        domain_name: domainName.trim() || "custom_domain",
+        domain_name: domainNameEdited ? domainName.trim() : "",
         datasource_name: activeLabel.split("/").pop() || "custom_db",
         raw_doc_text: rawDocText,
         doc_filename: docFilename,
@@ -365,6 +407,9 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       setDraft(res);
       setYamlText(res.yaml_text);
       setGlossaryMd(res.glossary_md);
+      if (res.domain && !domainNameEdited) {
+        setDomainName(res.domain);
+      }
       setNotice({
         ok: res.audit.passed,
         text: res.used_llm
@@ -954,14 +999,21 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
           </div>
         )}
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center" }}>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>目标语义域标识：</span>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>业务域标识：</span>
           <input
+            id="studio-domain-name"
+            name="domain_name"
             value={domainName}
-            onChange={(e) => setDomainName(e.target.value)}
+            placeholder="留空则由 AI 自动命名"
+            onChange={(e) => {
+              const v = e.target.value;
+              setDomainName(v);
+              setDomainNameEdited(Boolean(v.trim()));
+            }}
             className="mono"
             style={{
-              width: 200,
+              width: 210,
               padding: "5px 8px",
               borderRadius: 6,
               border: "1px solid var(--border)",
@@ -970,12 +1022,24 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
               fontSize: 12,
             }}
           />
+          {domainNameEdited && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ padding: "3px 8px", fontSize: 11 }}
+              onClick={() => setDomainNameEdited(false)}
+            >
+              恢复自动命名
+            </button>
+          )}
           <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
             已选表：{selectedTables.join(", ") || "无"}
           </span>
         </div>
 
         <textarea
+          id="studio-raw-doc"
+          name="raw_doc_text"
           value={rawDocText}
           onChange={(e) => setRawDocText(e.target.value)}
           placeholder="粘贴或上传业务指标定义、同义词、过滤规则说明（系统自动隔离危险指令并归一化格式）…"

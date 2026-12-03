@@ -43,7 +43,7 @@ class ModelingDraftRequest(BaseModel):
     """Generate SemanticDomain YAML + sanitized glossary Markdown from selected tables."""
 
     tables: list[str] = Field(min_length=1)
-    domain_name: str = Field(default="custom_domain", min_length=1)
+    domain_name: str = ""
     datasource_name: str = Field(default="custom_db", min_length=1)
     raw_doc_text: str = ""
     doc_filename: str = "uploaded_glossary.md"
@@ -222,7 +222,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
 
         domain_obj, yaml_text, glossary_md, sanitized, audit, used_llm = generate_semantic_and_glossary_draft(
             llm=holder.orchestrator.llm,
-            domain_name=payload.domain_name,
+            domain_name=payload.domain_name.strip() or "auto",
             datasource_name=payload.datasource_name,
             dialect=adapter.dialect,
             tables=schemas,
@@ -235,6 +235,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             yaml_text = dump_semantic_domain(domain_obj)
             audit = validate_semantic_draft(domain_obj, {t.name: t for t in schemas}, dialect=adapter.dialect)
         return {
+            "domain": domain_obj.domain,
             "yaml_text": yaml_text,
             "glossary_md": glossary_md,
             "used_llm": used_llm,

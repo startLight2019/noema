@@ -53,6 +53,8 @@ from noema.core.profiler import (
     ColumnSchema,
     ForeignKeySchema,
     TableSchema,
+    infer_domain_name,
+    normalize_domain_slug,
     profile_to_semantic_domain,
 )
 from noema.core.pulse import PulseAlert, PulseRule, evaluate_pulse_rule
@@ -150,8 +152,10 @@ __all__ = [
     "execute_governed_query",
     "export_rows_to_xlsx",
     "extract_text_from_document_bytes",
+    "infer_domain_name",
     "investigate_why",
     "load_semantic_domain",
+    "normalize_domain_slug",
     "profile_to_semantic_domain",
     "sanitize_uploaded_markdown",
     "validate_semantic_draft",

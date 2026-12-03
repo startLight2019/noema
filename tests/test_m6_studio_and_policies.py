@@ -22,7 +22,7 @@ from noema.core.models import (
     SemanticDataset,
     SemanticDomain,
 )
-from noema.core.profiler import ColumnSchema, TableSchema
+from noema.core.profiler import ColumnSchema, TableSchema, infer_domain_name
 from noema.core.semantic import load_semantic_domain
 from noema.server import SqliteDemoAdapter
 
@@ -356,3 +356,42 @@ def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
     margin_m = ds.metric_map()["gross_margin"]
     assert margin_m.additive is False and "NULLIF" in margin_m.expression
     assert "毛利率" in gl_md and "gross_margin" in yaml_txt
+
+
+def test_smart_domain_naming_auto_and_manual_override() -> None:
+    t1 = TableSchema(
+        name="ads_sale_detail",
+        columns=(ColumnSchema(name="sale_amt", data_type="decimal(12,2)"),),
+    )
+    assert infer_domain_name([t1], "yolo-data") == "sale_detail"
+
+    t2 = TableSchema(name="chat_sessions", columns=(ColumnSchema(name="id", data_type="bigint"),))
+    t3 = TableSchema(name="chat_messages", columns=(ColumnSchema(name="id", data_type="bigint"),))
+    assert infer_domain_name([t2, t3], "yolo-data") == "chat_domain"
+
+    class SmartNameLlm:
+        def complete_json(self, system_prompt: str, user_prompt: str) -> dict:
+            return {"domain_name": "Fresh Retail Analytics!!", "domain_description": "生鲜零售分析域"}
+
+    dom_auto, _, _, _, _, used_llm = generate_semantic_and_glossary_draft(
+        llm=SmartNameLlm(),  # type: ignore[arg-type]
+        domain_name="auto",
+        datasource_name="yolo-data",
+        dialect="mysql",
+        tables=[t1],
+        samples_by_table={},
+        raw_doc_text="",
+    )
+    assert used_llm is True
+    assert dom_auto.domain == "fresh_retail_analytics"
+
+    dom_manual, _, _, _, _, _ = generate_semantic_and_glossary_draft(
+        llm=SmartNameLlm(),  # type: ignore[arg-type]
+        domain_name="my_fixed_domain",
+        datasource_name="yolo-data",
+        dialect="mysql",
+        tables=[t1],
+        samples_by_table={},
+        raw_doc_text="",
+    )
+    assert dom_manual.domain == "my_fixed_domain"
