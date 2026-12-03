@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRightCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { fetchRecentTraces, runHarnessSuite, sendTraceToFeedback } from "../api";
+import { notifyToast } from "./ToastHost";
 import type { HarnessReport, TraceRecordItem } from "../types";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -36,8 +37,14 @@ export function HarnessView() {
     try {
       const res = await runHarnessSuite();
       setReport(res);
+      notifyToast({
+        ok: res.total_passed === res.total_cases,
+        text: `门禁评测完成：${res.total_passed}/${res.total_cases} 通过（安全红线 ${(res.security_pass_rate * 100).toFixed(1)}%）。`,
+      });
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "评测执行失败");
+      const errMsg = err instanceof Error ? err.message : "评测执行失败";
+      setNotice(errMsg);
+      notifyToast({ ok: false, text: errMsg });
     } finally {
       setRunning(false);
     }
@@ -46,9 +53,13 @@ export function HarnessView() {
   const handlePromoteTrace = async (traceId: string) => {
     try {
       await sendTraceToFeedback(traceId);
-      setNotice(`轨迹 ${traceId} 已成功送入「校准队列」，可在审批后沉淀为黄金示例！`);
+      const okMsg = `轨迹 ${traceId} 已成功送入「校准队列」，可在审批后沉淀为黄金示例！`;
+      setNotice(okMsg);
+      notifyToast({ ok: true, text: okMsg });
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "送入校准失败");
+      const errMsg = err instanceof Error ? err.message : "送入校准失败";
+      setNotice(errMsg);
+      notifyToast({ ok: false, text: errMsg });
     }
   };
 

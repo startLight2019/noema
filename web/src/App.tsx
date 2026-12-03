@@ -30,6 +30,7 @@ import { PolicyView } from "./components/PolicyView";
 import { QueryPills } from "./components/QueryPills";
 import { SessionSidebar } from "./components/SessionSidebar";
 import { StudioView } from "./components/StudioView";
+import { notifyToast, ToastHost } from "./components/ToastHost";
 import { WhyPanel } from "./components/WhyPanel";
 import type {
   ClarificationPayload,
@@ -763,6 +764,7 @@ export function App() {
                 <StudioView
                   onPublished={loadMeta}
                   onGoAsk={() => setTab("ask")}
+                  onGoPolicies={() => setAdminSubTab("policies")}
                   onBusyChange={setStudioBusyLabel}
                 />
               </div>
@@ -892,7 +894,14 @@ export function App() {
                             sql: turn.compiled?.sql,
                             track: turn.source,
                             snapshot_hash: turn.snapshot_hash,
-                          }).catch(() => { });
+                          })
+                            .then(() => notifyToast({ ok: true, text: "已导出带口径与审计说明的 Excel 工作簿。" }))
+                            .catch((err) =>
+                              notifyToast({
+                                ok: false,
+                                text: err instanceof Error ? err.message : "导出 Excel 失败",
+                              }),
+                            );
                         }}
                       >
                         <Download size={12} /> 导出 Excel
@@ -905,8 +914,21 @@ export function App() {
                         onClick={() => {
                           if (!turn.contract) return;
                           pinBoardCard(turn.question, turn.contract)
-                            .then(() => setPinnedIds((p) => ({ ...p, [turn.id]: true })))
-                            .catch(() => { });
+                            .then(() => {
+                              setPinnedIds((p) => ({ ...p, [turn.id]: true }));
+                              notifyToast({
+                                ok: true,
+                                text: "已将该分析卡片固定到「活看板」，支持自动刷新与巡检。",
+                                actionLabel: "去活看板查看 →",
+                                onAction: () => setTab("board"),
+                              });
+                            })
+                            .catch((err) =>
+                              notifyToast({
+                                ok: false,
+                                text: err instanceof Error ? err.message : "固定卡片失败",
+                              }),
+                            );
                         }}
                       >
                         <Pin size={12} /> {pinnedIds[turn.id] ? "已固定" : "Pin 到活看板"}
@@ -1079,7 +1101,9 @@ export function App() {
         turn={activeDrawerTurn}
         sessionId={sessionId}
         onClose={() => setDrawerTurnId(null)}
-        onFeedbackSaved={() => { }}
+        onFeedbackSaved={() =>
+          notifyToast({ ok: true, text: "已提交口径反馈至「校准队列」，审批后可沉淀为黄金示例。" })
+        }
       />
 
       <CommandPalette
@@ -1109,6 +1133,8 @@ export function App() {
         onTogglePin={handleTogglePin}
         onDeleteSession={handleDeleteSession}
       />
+
+      <ToastHost />
     </div>
   );
 }

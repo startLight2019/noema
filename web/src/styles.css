@@ -710,3 +710,85 @@ body {
     animation: none;
   }
 }
+
+.studio-stepper {
+  position: sticky;
+  top: 54px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow);
+}
+
+.studio-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.studio-step-pill.done {
+  border-color: color-mix(in srgb, var(--governed) 45%, var(--border));
+  background: var(--governed-soft);
+  color: var(--governed);
+  font-weight: 600;
+}
+
+.studio-step-pill.current {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.studio-step-anchor {
+  scroll-margin-top: 112px;
+}
+
+.toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(460px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  animation: agent-in 0.18s ease-out;
+}
+
+.toast-item.ok {
+  border-color: color-mix(in srgb, var(--governed) 50%, var(--border));
+}
+
+.toast-item.err {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}

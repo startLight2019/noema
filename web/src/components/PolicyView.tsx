@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Shield, Trash2 } from "lucide-react";
 import { deleteRolePolicy, fetchRoles, saveRolePolicy } from "../api";
+import { notifyToast } from "./ToastHost";
 import type { ColumnMaskItem, DatasetMeta, RolePolicyItem, RowPolicyItem } from "../types";
 
 interface Props {
@@ -32,25 +33,41 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
     if (!editing) return;
     try {
       const saved = await saveRolePolicy(editing);
-      setNotice(`角色「${saved.display_name}」已保存，内核策略实时生效。`);
+      const msg = `角色「${saved.display_name}」已保存，内核策略实时生效。`;
+      setNotice(msg);
+      notifyToast({
+        ok: true,
+        text: msg,
+        actionLabel: "去问数台验证 →",
+        onAction: () => {
+          onSelectRole(saved.role_id);
+          onJumpToAsk();
+        },
+      });
       await load();
       setEditing(saved);
       onRolesChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "保存失败");
+      const msg = err instanceof Error ? err.message : "保存失败";
+      setNotice(msg);
+      notifyToast({ ok: false, text: msg });
     }
   };
 
   const handleDelete = async (roleId: string) => {
     try {
       await deleteRolePolicy(roleId);
-      setNotice(`已删除角色 ${roleId}`);
+      const msg = `已删除角色 ${roleId}`;
+      setNotice(msg);
+      notifyToast({ ok: true, text: msg });
       if (activeRole === roleId) onSelectRole("ADMIN");
       setEditing(null);
       await load();
       onRolesChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "删除失败");
+      const msg = err instanceof Error ? err.message : "删除失败";
+      setNotice(msg);
+      notifyToast({ ok: false, text: msg });
     }
   };
 

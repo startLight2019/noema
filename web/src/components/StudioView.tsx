@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import {
   activateStudioDatasource,
@@ -14,11 +14,13 @@ import {
   type DiscoveredRelationItem,
 } from "../api";
 import { RelationGraphPanel } from "./RelationGraphPanel";
+import { notifyToast } from "./ToastHost";
 import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from "../types";
 
 interface Props {
   onPublished: () => void;
   onGoAsk?: () => void;
+  onGoPolicies?: () => void;
   onBusyChange?: (label: string | null) => void;
 }
 
@@ -76,7 +78,7 @@ function inferSmartDomainName(selectedTables: string[], datasourceLabel: string)
   return stems.length > 0 ? `${normalizeSlug(stems[0])}_domain` : "";
 }
 
-export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
+export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }: Props) {
   const [connMode, setConnMode] = useState<"form" | "url">("form");
   const [dbType, setDbType] = useState<"mysql" | "postgres">("mysql");
   const [host, setHost] = useState("127.0.0.1");
@@ -108,7 +110,15 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   const [publishedDomain, setPublishedDomain] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [relationBusy, setRelationBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const step1Ref = useRef<HTMLElement>(null);
+  const step2Ref = useRef<HTMLElement>(null);
+  const step3Ref = useRef<HTMLElement>(null);
+  const scrollToStep = (ref: RefObject<HTMLElement | null>) => {
+    window.requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   useEffect(() => {
     onBusyChange?.(
@@ -152,7 +162,6 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
 
   const probe = async (urlOverride?: string, resetSelection = false) => {
     setBusy("probe");
-    setNotice(null);
     try {
       const targetUrl = urlOverride !== undefined ? urlOverride : resolveConnectionUrl();
       const res = await inspectStudioDatasource({ url: targetUrl });
@@ -176,7 +185,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
         );
       }
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "探测失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "探测失败" });
     } finally {
       setBusy(null);
     }
@@ -208,11 +217,10 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
 
   const handleDiscoverDatabases = async () => {
     if (!host.trim() || !username.trim()) {
-      setNotice({ ok: false, text: "请先填写主机地址与只读用户名后再连接数据库服务器。" });
+      notifyToast({ ok: false, text: "请先填写主机地址与只读用户名后再连接数据库服务器。" });
       return;
     }
     setBusy("discover");
-    setNotice(null);
     try {
       const parsedPort = port.trim() ? Number(port.trim()) : undefined;
       const res = await discoverStudioDatabases({
@@ -230,16 +238,16 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
         if (url) {
           await probe(url, true);
         }
-        setNotice({
+        notifyToast({
           ok: true,
-          text: `已连接服务器，发现 ${res.databases.length} 个业务数据库，请在下方下拉选择数据库并勾选业务表（当前已预览：${picked}）。`,
+          text: `已连接服务器，发现 ${res.databases.length} 个业务数据库（当前已预览：${picked}）。`,
         });
       } else {
         setDatabase("");
-        setNotice({ ok: false, text: "已连接服务器，但当前账号下未发现可访问的业务数据库。" });
+        notifyToast({ ok: false, text: "已连接服务器，但当前账号下未发现可访问的业务数据库。" });
       }
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "连接数据库服务器失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "连接数据库服务器失败" });
     } finally {
       setBusy(null);
     }
@@ -256,7 +264,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   const handleProbeCustom = async () => {
     const resolved = resolveConnectionUrl();
     if (!resolved) {
-      setNotice({
+      notifyToast({
         ok: false,
         text:
           connMode === "form"
@@ -271,20 +279,19 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   const handleActivate = async () => {
     const resolved = resolveConnectionUrl();
     if (!resolved) {
-      setNotice({
+      notifyToast({
         ok: false,
         text: connMode === "form" ? "请先填写完整主机、数据库名和用户名。" : "请先输入只读数据库连接串。",
       });
       return;
     }
     setBusy("activate");
-    setNotice(null);
     setPublishedDomain(null);
     try {
       const res = await activateStudioDatasource({ url: resolved, name: dsName });
-      setNotice({
+      notifyToast({
         ok: true,
-        text: `已加密保存并热切换数据源至 ${res.datasource}（共 ${res.table_count} 张表），请在下表勾选要开放建模的表。`,
+        text: `已加密保存并切换数据源至 ${res.datasource}（${res.table_count} 张表），请勾选业务表后建模。`,
       });
       setDsUrl("");
       setDsName("");
@@ -298,7 +305,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       await probe("", true);
       onPublished();
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
     } finally {
       setBusy(null);
     }
@@ -306,11 +313,10 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
 
   const handleActivateSaved = async (profileId: string) => {
     setBusy("activate");
-    setNotice(null);
     setPublishedDomain(null);
     try {
       const res = await activateStudioDatasource({ profile_id: profileId });
-      setNotice({
+      notifyToast({
         ok: true,
         text: `已切换到数据源 ${res.datasource}（共 ${res.table_count} 张表），请核对勾选要建模的表。`,
       });
@@ -320,7 +326,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       await probe("", true);
       onPublished();
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "切换失败" });
     } finally {
       setBusy(null);
     }
@@ -331,7 +337,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       await deleteStudioDatasource(profileId);
       loadProfiles();
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "删除失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "删除失败" });
     }
   };
 
@@ -348,14 +354,14 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       setRawDocText(res.text);
       const msg = `已从 Word 文档 ${file.name} 提取并净化 ${res.text.length} 字符（拦截 ${res.blocked_patterns.length} 条可疑指令）。`;
       setDocNote(msg);
-      setNotice({ ok: true, text: msg });
+      notifyToast({ ok: true, text: msg });
       return;
     }
     const text = await file.text();
     setRawDocText(text);
     const msg = `已载入文档 ${file.name}（${text.length} 字符），生成草案时将自动净化校验。`;
     setDocNote(msg);
-    setNotice({ ok: true, text: msg });
+    notifyToast({ ok: true, text: msg });
   };
 
   const handleLoadSampleGlossary = () => {
@@ -376,7 +382,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
     setRawDocText(sampleDoc);
     const msg = "已填入业务口径与 2 条模拟注入测试语句，点击右侧「净化并生成草案」即可查看自动拦截效果。";
     setDocNote(msg);
-    setNotice({ ok: true, text: msg });
+    notifyToast({ ok: true, text: msg });
   };
 
   const handleToggleDiff = async () => {
@@ -389,11 +395,16 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
 
   const handleGenerateDraft = async () => {
     if (selectedTables.length === 0) {
-      setNotice({ ok: false, text: "请至少勾选 1 张物理表后再生成语义草案。" });
+      notifyToast({
+        ok: false,
+        text: "请至少勾选 1 张物理表后再生成语义草案。",
+        actionLabel: "去第 1 步选表 ↑",
+        onAction: () => scrollToStep(step1Ref),
+      });
       return;
     }
     setBusy("draft");
-    setNotice(null);
+    setPublishedDomain(null);
     try {
       const res = await generateModelingDraft({
         tables: selectedTables,
@@ -410,14 +421,17 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       if (res.domain && !domainNameEdited) {
         setDomainName(res.domain);
       }
-      setNotice({
+      scrollToStep(step3Ref);
+      notifyToast({
         ok: res.audit.passed,
         text: res.used_llm
-          ? "已结合物理 Schema 与净化后业务说明生成 AI 语义及口径草案。"
-          : "已基于物理表结构生成确定性语义草案（未接入模型或回退基线）。",
+          ? `已结合表结构与业务说明生成「${res.domain || domainName}」草案，请核对下方第 3 步并发布。`
+          : "已基于物理表结构生成确定性语义草案，请在下方第 3 步核对后发布。",
+        actionLabel: "定位到第 3 步 ↓",
+        onAction: () => scrollToStep(step3Ref),
       });
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "生成失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "生成失败" });
     } finally {
       setBusy(null);
     }
@@ -425,17 +439,18 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
 
   const handlePublish = async () => {
     setBusy("publish");
-    setNotice(null);
     try {
       const res = await publishModelingDraft({ yaml_text: yamlText, glossary_md: glossaryMd });
       setPublishedDomain(res.domain);
-      setNotice({
+      notifyToast({
         ok: true,
-        text: `已通过门禁校验并热发布语义域「${res.domain}」与业务词典，问数台与权限默认角色已同步刷新！`,
+        text: `已热发布语义域「${res.domain}」与业务词典，问数台与默认角色权限已实时刷新！`,
+        actionLabel: onGoAsk ? "立即去问数台提问 →" : undefined,
+        onAction: onGoAsk,
       });
       onPublished();
     } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "发布失败" });
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "发布失败" });
     } finally {
       setBusy(null);
     }
@@ -454,35 +469,51 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
   });
   const activeConnectionUrl = resolveConnectionUrl();
 
+  const step1Done = selectedTables.length > 0;
+  const step2Done = draft !== null;
+  const step3Done = publishedDomain !== null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {notice && (
-        <div
-          className="turn-card"
-          style={{
-            marginBottom: 0,
-            padding: "10px 14px",
-            borderColor: notice.ok ? "var(--governed)" : "var(--accent)",
-            background: notice.ok ? "var(--governed-soft)" : "var(--accent-soft)",
-            color: notice.ok ? "var(--governed)" : "var(--accent)",
-            fontSize: 13,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-          }}
+      <div className="studio-stepper" role="navigation" aria-label="数据接入与建模步骤">
+        <button
+          type="button"
+          className={`studio-step-pill ${step1Done ? "done" : "current"}`}
+          onClick={() => scrollToStep(step1Ref)}
         >
-          <span>{notice.text}</span>
-          {publishedDomain && notice.ok && onGoAsk && (
-            <button type="button" className="send-btn" style={{ padding: "5px 12px", fontSize: 12 }} onClick={onGoAsk}>
-              立即去问数台向新表提问 →
+          {step1Done && <CheckCircle2 size={13} />} 1. 连库与选表（{selectedTables.length}）
+        </button>
+        <span style={{ color: "var(--text-muted)", fontSize: 12 }}>→</span>
+        <button
+          type="button"
+          className={`studio-step-pill ${step2Done ? "done" : step1Done ? "current" : ""}`}
+          onClick={() => scrollToStep(step2Ref)}
+        >
+          {step2Done && <CheckCircle2 size={13} />} 2. 口径与 AI 建模
+        </button>
+        <span style={{ color: "var(--text-muted)", fontSize: 12 }}>→</span>
+        <button
+          type="button"
+          className={`studio-step-pill ${step3Done ? "done" : step2Done ? "current" : ""}`}
+          disabled={!draft}
+          style={!draft ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+          onClick={() => scrollToStep(step3Ref)}
+        >
+          {step3Done && <CheckCircle2 size={13} />} 3. 审核并热发布
+        </button>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+          <span className="mono" style={{ color: "var(--text-muted)" }}>
+            域：{domainName || "自动命名"}
+          </span>
+          {publishedDomain && onGoAsk && (
+            <button type="button" className="send-btn" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={onGoAsk}>
+              去问数台提问 →
             </button>
           )}
         </div>
-      )}
+      </div>
 
-      <section className="turn-card" style={{ marginBottom: 0 }}>
+      <section ref={step1Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
             <div className="turn-question">1. 数据源自定义接入与物理选表</div>
@@ -950,13 +981,19 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
         datasourceUrl={activeConnectionUrl}
         confirmedRelations={confirmedRelations}
         onConfirmedChange={setConfirmedRelations}
-        onSelectTables={(names) =>
-          setSelectedTables((prev) => Array.from(new Set([...prev, ...names])))
-        }
+        onSelectTables={(names) => {
+          setSelectedTables((prev) => Array.from(new Set([...prev, ...names])));
+          notifyToast({
+            ok: true,
+            text: `已将关联涉及的 ${names.length} 张表合并勾选到物理选表清单。`,
+            actionLabel: "直达第 2 步建模 ↓",
+            onAction: () => scrollToStep(step2Ref),
+          });
+        }}
         onBusyChange={setRelationBusy}
       />
 
-      <section className="turn-card" style={{ marginBottom: 0 }}>
+      <section ref={step2Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
             <div className="turn-question">2. 上传非规范业务说明 → 安全净化与 AI 自动建模</div>
@@ -974,7 +1011,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
                 type="file"
                 accept=".md,.markdown,.txt,.docx"
                 style={{ display: "none" }}
-                onChange={(e) => handleFileUpload(e.target.files?.[0]).catch((err) => setNotice({ ok: false, text: err instanceof Error ? err.message : "读取文档失败" }))}
+                onChange={(e) => handleFileUpload(e.target.files?.[0]).catch((err) => notifyToast({ ok: false, text: err instanceof Error ? err.message : "读取文档失败" }))}
               />
             </label>
             <button className="send-btn" style={{ whiteSpace: "nowrap" }} onClick={handleGenerateDraft} disabled={busy !== null}>
@@ -1058,7 +1095,7 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
       </section>
 
       {draft && (
-        <section className="turn-card" style={{ marginBottom: 0 }}>
+        <section ref={step3Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
           <div className="turn-header">
             <div>
               <div className="turn-question">3. 净化审计、门禁校验与一键热发布</div>
@@ -1076,6 +1113,44 @@ export function StudioView({ onPublished, onGoAsk, onBusyChange }: Props) {
               </button>
             </div>
           </div>
+
+          {publishedDomain && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+                padding: "10px 14px",
+                marginBottom: 12,
+                borderRadius: 10,
+                border: "1px solid var(--governed)",
+                background: "var(--governed-soft)",
+                color: "var(--governed)",
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={16} />
+                <span>
+                  语义域「<strong className="mono">{publishedDomain}</strong>」与业务词典已热发布生效，问数台与默认权限同步就绪。
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {onGoPolicies && (
+                  <button type="button" className="icon-btn" onClick={onGoPolicies}>
+                    去权限中心配置角色
+                  </button>
+                )}
+                {onGoAsk && (
+                  <button type="button" className="send-btn" style={{ padding: "6px 12px", fontSize: 12 }} onClick={onGoAsk}>
+                    立即去问数台向新表提问 →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {showDiff && liveYaml !== null && (
             <pre

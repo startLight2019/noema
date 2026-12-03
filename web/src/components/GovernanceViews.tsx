@@ -9,6 +9,7 @@ import {
   rollbackSemanticVersion,
   saveSemanticYaml,
 } from "../api";
+import { notifyToast } from "./ToastHost";
 import type { FeedbackItem, SemanticVersionItem } from "../types";
 
 export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () => void }) {
@@ -24,7 +25,7 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
         setIsError(true);
         setMsg(err.message);
       });
-    fetchSemanticVersions().then(setVersions).catch(() => {});
+    fetchSemanticVersions().then(setVersions).catch(() => { });
   };
 
   useEffect(() => {
@@ -37,12 +38,16 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
     try {
       const saved = await saveSemanticYaml(yamlText);
       setYamlText(saved.yaml_text);
-      setMsg("已校验并热更新运行时语义模型，立即生效。");
+      const okMsg = "已校验并热更新运行时语义模型，立即生效。";
+      setMsg(okMsg);
+      notifyToast({ ok: true, text: okMsg });
       loadAll();
       onDomainUpdated();
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "保存失败";
       setIsError(true);
-      setMsg(err instanceof Error ? err.message : "保存失败");
+      setMsg(errMsg);
+      notifyToast({ ok: false, text: errMsg });
     }
   };
 
@@ -52,12 +57,16 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
     try {
       const res = await rollbackSemanticVersion(versionId);
       setYamlText(res.yaml_text);
-      setMsg(`已成功回滚至语义版本 #${versionId} 并热生效。`);
+      const okMsg = `已成功回滚至语义版本 #${versionId} 并热生效。`;
+      setMsg(okMsg);
+      notifyToast({ ok: true, text: okMsg });
       loadAll();
       onDomainUpdated();
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "回滚失败";
       setIsError(true);
-      setMsg(err instanceof Error ? err.message : "回滚失败");
+      setMsg(errMsg);
+      notifyToast({ ok: false, text: errMsg });
     }
   };
 
@@ -134,7 +143,7 @@ export function CalibrationQueueView() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const reload = () => {
-    fetchFeedback().then(setItems).catch(() => {});
+    fetchFeedback().then(setItems).catch(() => { });
   };
 
   useEffect(() => {
@@ -144,15 +153,20 @@ export function CalibrationQueueView() {
   const handlePromote = async (id: number) => {
     try {
       await promoteFeedback(id);
-      setNotice(`条目 #${id} 已批准并沉淀为黄金示例（RAG 立即生效）。`);
+      const okMsg = `条目 #${id} 已批准并沉淀为黄金示例（RAG 立即生效）。`;
+      setNotice(okMsg);
+      notifyToast({ ok: true, text: okMsg });
       reload();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "批准失败");
+      const errMsg = err instanceof Error ? err.message : "批准失败";
+      setNotice(errMsg);
+      notifyToast({ ok: false, text: errMsg });
     }
   };
 
   const handleDismiss = async (id: number) => {
     await dismissFeedback(id);
+    notifyToast({ ok: true, text: `条目 #${id} 已忽略。` });
     reload();
   };
 
