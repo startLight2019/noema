@@ -83,6 +83,20 @@ def test_suggestions_without_contract() -> None:
     assert suggest_followups(result, None, None) == ()
 
 
+def test_narrative_and_followups_use_chinese_domain_labels() -> None:
+    domain = load_semantic_domain(_DEMO)
+    contract = QueryContract(dataset="sales_order", metrics=("gmv",), dimensions=("region",))
+    result = _make_result(
+        ["region", "gmv"],
+        [{"region": "华东", "gmv": 6000}, {"region": "华北", "gmv": 4000}],
+    )
+    text = build_insight_narrative(result, contract, domain)
+    suggestions = suggest_followups(result, contract, domain)
+    assert "成交额" in text
+    assert "大区" in text
+    assert any("看看各大区的" in s for s in suggestions)
+
+
 def test_end_to_end_turn_carries_insight_and_suggestions() -> None:
     from noema.server import SqliteDemoAdapter
 

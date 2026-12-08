@@ -1499,3 +1499,310 @@ button.brand-sub:hover {
   gap: 8px;
   font-size: 12.5px;
 }
+
+/* ---- Product polish: Compact timeline, insight callout, Why divergence bars & Split Workbench ---- */
+.agent-timeline-compact {
+  margin: 0 0 8px;
+}
+
+.agent-timeline-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 2px 0;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.agent-timeline-compact-btn:hover {
+  color: var(--text);
+}
+
+.agent-timeline-compact .agent-steps {
+  margin-top: 6px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border-top: none;
+  padding: 8px 12px;
+}
+
+.turn-insight-callout {
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.turn-followups {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.turn-followups-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-right: 2px;
+}
+
+.followup-chip {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.followup-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.delta-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 138px;
+}
+
+.delta-bar-track {
+  position: relative;
+  width: 66px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.delta-bar-axis {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.delta-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+
+.delta-bar-fill.pos {
+  background: var(--governed);
+}
+
+.delta-bar-fill.neg {
+  background: var(--accent);
+}
+
+.delta-val {
+  min-width: 60px;
+  text-align: right;
+}
+
+/* ---- Topbar Environment Popover ---- */
+.env-menu-wrap {
+  position: relative;
+}
+
+.env-menu-trigger {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.env-menu-trigger:hover {
+  border-color: var(--accent);
+}
+
+.env-menu-trigger.restricted {
+  border-color: color-mix(in srgb, var(--exploratory) 55%, var(--border));
+  background: var(--exploratory-soft);
+  color: var(--exploratory);
+}
+
+.env-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 310px;
+  z-index: 38;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---- Desktop 3-Zone Ask Workbench ---- */
+.ask-workbench {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-height: 0;
+}
+
+.ask-workbench.has-rail {
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.ask-workbench.has-inspector {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+
+.ask-workbench.has-rail.has-inspector {
+  grid-template-columns: 264px minmax(0, 1fr) 400px;
+}
+
+.workbench-rail {
+  position: sticky;
+  top: 53px;
+  height: calc(100dvh - 53px);
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  padding: 14px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.workbench-rail-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workbench-term-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.workbench-term-chip {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.workbench-term-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.workbench-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: calc(100dvh - 53px);
+}
+
+.workbench-main {
+  flex: 1;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px 24px;
+}
+
+.composer-dock.in-workbench {
+  position: sticky;
+  bottom: 0;
+  left: auto;
+  right: auto;
+  z-index: 15;
+}
+
+.workbench-inspector {
+  position: sticky;
+  top: 53px;
+  height: calc(100dvh - 53px);
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  padding: 18px 18px 28px;
+}
+
+/* ---- Visual Bento Grid ---- */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+  gap: 16px;
+}
+
+.bento-card {
+  margin-bottom: 0;
+}
+
+.bento-kpi-strip {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  margin: 4px 0 12px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+@media (max-width: 768px) {
+  .env-popover {
+    width: min(300px, calc(100vw - 24px));
+  }
+
+  .bento-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .delta-cell {
+    min-width: 112px;
+    gap: 6px;
+  }
+
+  .delta-bar-track {
+    width: 44px;
+  }
+}

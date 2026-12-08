@@ -178,6 +178,10 @@ export function WhyPanel({
           {report.breakdowns.map((bd) => {
             const dimAlias = dataset.dimensions.find((d) => d.name === bd.dimension)?.aliases[0];
             const dimTitle = dimAlias && dimAlias !== bd.dimension ? `${dimAlias} (${bd.dimension})` : bd.dimension;
+            const maxAbsDelta = Math.max(
+              1,
+              ...bd.attribution.rows.map((item) => Math.abs(item.delta)),
+            );
             return (
               <div key={bd.dimension} style={{ marginTop: 14 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
@@ -200,28 +204,47 @@ export function WhyPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {bd.attribution.rows.map((r) => (
-                      <tr key={r.group}>
-                        <td>{r.group}</td>
-                        <td className="mono num">{r.base.toLocaleString()}</td>
-                        <td className="mono num">{r.current.toLocaleString()}</td>
-                        <td
-                          className="mono num"
-                          style={{
-                            color: r.delta >= 0 ? "var(--governed)" : "var(--accent)",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {r.delta >= 0 ? "+" : ""}
-                          {r.delta.toLocaleString()}
-                        </td>
-                        <td className="mono num">
-                          {r.share_of_net_delta !== null
-                            ? `${(r.share_of_net_delta * 100).toFixed(1)}%`
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
+                    {bd.attribution.rows.map((r) => {
+                      const pctWidth = Math.min(50, Math.round((Math.abs(r.delta) / maxAbsDelta) * 50));
+                      const pos = r.delta >= 0;
+                      return (
+                        <tr key={r.group}>
+                          <td>{r.group}</td>
+                          <td className="mono num">{r.base.toLocaleString()}</td>
+                          <td className="mono num">{r.current.toLocaleString()}</td>
+                          <td className="mono num">
+                            <div className="delta-cell">
+                              <div className="delta-bar-track" aria-hidden="true">
+                                <span className="delta-bar-axis" />
+                                <span
+                                  className={`delta-bar-fill ${pos ? "pos" : "neg"}`}
+                                  style={
+                                    pos
+                                      ? { left: "50%", width: `${pctWidth}%` }
+                                      : { right: "50%", width: `${pctWidth}%` }
+                                  }
+                                />
+                              </div>
+                              <span
+                                className="delta-val"
+                                style={{
+                                  color: pos ? "var(--governed)" : "var(--accent)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {pos ? "+" : ""}
+                                {r.delta.toLocaleString()}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="mono num">
+                            {r.share_of_net_delta !== null
+                              ? `${(r.share_of_net_delta * 100).toFixed(1)}%`
+                              : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -107,7 +107,7 @@ def build_execution_turn(
     """Build a completed TurnResult and updated session state."""
     suggestions = suggest_followups(execution, contract, domain) if insight else ()
     if insight:
-        summary = f"{summary}\n\n💡 {build_insight_narrative(execution, contract)}"
+        summary = f"{summary}\n\n💡 {build_insight_narrative(execution, contract, domain)}"
     next_state = SessionQueryState(
         session_id=session_id,
         turn_count=prev.turn_count + 1,

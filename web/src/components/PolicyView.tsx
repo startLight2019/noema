@@ -326,7 +326,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                 <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 12, color: "var(--text-muted)" }}>
                   <span style={{ width: 130 }}>数据集</span>
                   <span style={{ flex: 1 }}>物理列名</span>
-                  <span style={{ width: 165 }}>脱敏策略</span>
+                  <span style={{ width: 212 }}>脱敏策略</span>
                   <span style={{ width: 52 }} />
                 </div>
               )}
@@ -363,7 +363,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                       next[idx] = { ...cm, action: e.target.value as ColumnMaskItem["action"] };
                       setEditing({ ...editing, column_masks: next });
                     }}
-                    style={{ width: 165, flex: "0 0 165px" }}
+                    style={{ width: 212, flex: "0 0 212px" }}
                   >
                     <option value="hide">隐藏整列 (hide)</option>
                     <option value="mask_phone">手机号掩码 (mask_phone)</option>

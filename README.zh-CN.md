@@ -24,10 +24,16 @@
 
 ## 界面一览
 
-| 宣纸问数台首屏与态势条（亮色） | 查询胶囊免模型秒重算与图表下钻 |
+<p align="center">
+  <img src="docs/assets/hero-light.png" alt="Noema 左右分栏宣纸问数工作台（亮色）" width="100%" />
+  <br />
+  <sub><b>现代左右分栏问数工作台（亮色）</b> — 收敛顶栏环境菜单 + 可折叠历史/治理指标速查侧栏 + 语义态势条</sub>
+</p>
+
+| 三栏问数台 · 查询胶囊与右侧分栏证据 | 可视化 Bento 网格活看板 |
 | :---: | :---: |
-| ![Noema 问数台首屏](docs/assets/hero-light.png) | ![Noema 查询胶囊与图表](docs/assets/ask-chart-pills.png) |
-| **多步 “Why” 根因归因与加法复算校验** | **四层权限中心 · RLS 行过滤与列脱敏（暗色）** |
+| ![Noema 三栏问数台与右侧证据](docs/assets/ask-chart-pills.png) | ![Noema Bento 活看板](docs/assets/bento-board.png) |
+| **多步 “Why” 根因双向贡献条与复算校验** | **四层权限中心 · RLS 行过滤与列脱敏（暗色）** |
 | ![Noema Why 根因分析](docs/assets/why-attribution.png) | ![Noema 权限中心](docs/assets/admin-dark.png) |
 
 ---

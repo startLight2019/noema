@@ -1,70 +1,89 @@
 import { useState } from "react";
-import { MessageSquarePlus, Pin, Star, Trash2, X } from "lucide-react";
+import { MessageSquarePlus, PanelLeftClose, Pin, Star, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import type { SessionSummaryItem } from "../types";
+import type { SemanticDomainMeta, SessionSummaryItem } from "../types";
 
 interface Props {
   open: boolean;
+  variant?: "overlay" | "docked";
   sessions: SessionSummaryItem[];
   activeSessionId: string;
+  domain?: SemanticDomainMeta | null;
   onClose: () => void;
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
   onTogglePin: (id: string, nextPinned: boolean) => void;
   onDeleteSession: (id: string) => void;
+  onInsertTerm?: (term: string) => void;
 }
 
 export function SessionSidebar({
   open,
+  variant = "overlay",
   sessions,
   activeSessionId,
+  domain,
   onClose,
   onNewChat,
   onSelectSession,
   onTogglePin,
   onDeleteSession,
+  onInsertTerm,
 }: Props) {
   const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionSummaryItem | null>(null);
   if (!open) return null;
 
-  return (
-    <div className="history-backdrop" onClick={onClose}>
-      <aside
-        className="history-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="历史对话与常用收藏"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
-        >
-          <strong style={{ fontSize: 15 }}>历史对话与常用收藏</strong>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button
-              className="icon-btn"
-              onClick={() => {
-                onNewChat();
-                onClose();
-              }}
-            >
-              <MessageSquarePlus size={13} /> 新对话
-            </button>
-            <button className="icon-btn" onClick={onClose} aria-label="关闭历史栏">
-              <X size={13} />
-            </button>
-          </div>
-        </div>
+  const isDocked = variant === "docked";
+  const primaryDs = domain?.datasets[0];
 
+  const innerContent = (
+    <>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: isDocked ? 4 : 12,
+          gap: 6,
+        }}
+      >
+        <strong style={{ fontSize: isDocked ? 13.5 : 15 }}>
+          {isDocked ? "工作台导航" : "历史对话与常用收藏"}
+        </strong>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => {
+              onNewChat();
+              if (!isDocked) onClose();
+            }}
+          >
+            <MessageSquarePlus size={13} /> 新对话
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={isDocked ? "收起左侧工作台栏" : "关闭历史栏"}
+            title={isDocked ? "收起左侧栏" : "关闭"}
+          >
+            {isDocked ? <PanelLeftClose size={13} /> : <X size={13} />}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        {isDocked && (
+          <div className="workbench-rail-section-title">
+            <span>历史与收藏</span>
+            <span>{sessions.length}</span>
+          </div>
+        )}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {sessions.length === 0 ? (
-            <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "18px 8px", textAlign: "center" }}>
-              暂无已保存对话，发送问题后将自动持久化（支持刷新恢复与连续追问）。
+            <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "14px 8px", textAlign: "center" }}>
+              暂无已保存对话，发送问题后将自动持久化。
             </div>
           ) : (
             sessions.map((s) => {
@@ -77,7 +96,7 @@ export function SessionSidebar({
                       className="session-select-btn"
                       onClick={() => {
                         onSelectSession(s.id);
-                        onClose();
+                        if (!isDocked) onClose();
                       }}
                     >
                       <span
@@ -122,27 +141,93 @@ export function SessionSidebar({
                     </div>
                   </div>
                   <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                    {s.turn_count} 轮 · {s.updated_at.slice(0, 16).replace("T", " ")}
+                    {s.turn_count} 轮 · {s.updated_at.slice(5, 16).replace("T", " ")}
                   </div>
                 </div>
               );
             })
           )}
         </div>
+      </div>
+
+      {isDocked && primaryDs && (
+        <div>
+          <div className="workbench-rail-section-title">
+            <span>指标与维度速查</span>
+            <span>点击填入</span>
+          </div>
+          <div className="workbench-term-grid">
+            {primaryDs.metrics.slice(0, 6).map((m) => (
+              <button
+                key={`m-${m.name}`}
+                type="button"
+                className="workbench-term-chip"
+                title={`指标 ${m.label} (${m.name}) · 点击加入提问`}
+                onClick={() => onInsertTerm?.(m.label)}
+              >
+                {m.label}
+              </button>
+            ))}
+            {primaryDs.dimensions.slice(0, 6).map((d) => {
+              const label = d.aliases[0] || d.name;
+              return (
+                <button
+                  key={`d-${d.name}`}
+                  type="button"
+                  className="workbench-term-chip"
+                  style={{ color: "var(--governed)" }}
+                  title={`维度 ${label} (${d.name}) · 点击加入提问`}
+                  onClick={() => onInsertTerm?.(label)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  const confirmModal = (
+    <ConfirmDialog
+      open={pendingDeleteSession !== null}
+      title="确认删除历史对话"
+      description={`确定删除对话「${pendingDeleteSession?.title || ""}」？删除后无法恢复历史查询记录与快照。`}
+      confirmLabel="删除对话"
+      danger
+      onConfirm={() => {
+        const id = pendingDeleteSession!.id;
+        setPendingDeleteSession(null);
+        onDeleteSession(id);
+      }}
+      onCancel={() => setPendingDeleteSession(null)}
+    />
+  );
+
+  if (isDocked) {
+    return (
+      <>
+        <aside className="workbench-rail" aria-label="对话记录与治理指标速查">
+          {innerContent}
+        </aside>
+        {confirmModal}
+      </>
+    );
+  }
+
+  return (
+    <div className="history-backdrop" onClick={onClose}>
+      <aside
+        className="history-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="历史对话与常用收藏"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {innerContent}
       </aside>
-      <ConfirmDialog
-        open={pendingDeleteSession !== null}
-        title="确认删除历史对话"
-        description={`确定删除对话「${pendingDeleteSession?.title || ""}」？删除后无法恢复历史查询记录与快照。`}
-        confirmLabel="删除对话"
-        danger
-        onConfirm={() => {
-          const id = pendingDeleteSession!.id;
-          setPendingDeleteSession(null);
-          onDeleteSession(id);
-        }}
-        onCancel={() => setPendingDeleteSession(null)}
-      />
+      {confirmModal}
     </div>
   );
 }

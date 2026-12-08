@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Command, Compass, Database, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Square, Sun } from "lucide-react";
+import { AlertTriangle, ChevronDown, Command, Compass, Database, Download, FileText, HelpCircle, Moon, PanelLeft, Pin, RotateCcw, ShieldCheck, SlidersHorizontal, Square, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
   executeContractDirect,
@@ -215,7 +215,20 @@ export function App() {
   const [domainSummaryOpen, setDomainSummaryOpen] = useState(false);
   const [whyPrefill, setWhyPrefill] = useState<WhyPrefill | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [envMenuOpen, setEnvMenuOpen] = useState(false);
+  const [isDesktopWide, setIsDesktopWide] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches,
+  );
+  const [railOpen, setRailOpen] = useState(() => {
+    try {
+      return localStorage.getItem("noema_rail_open") !== "false";
+    } catch {
+      return true;
+    }
+  });
   const abortRef = useRef<AbortController | null>(null);
+  const envMenuRef = useRef<HTMLDivElement | null>(null);
+  const askInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadSessions = () => {
     fetchSessions().then(setSessions).catch(() => { });
@@ -300,6 +313,32 @@ export function App() {
   }, [dark]);
 
   useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const onChange = () => setIsDesktopWide(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("noema_rail_open", railOpen ? "true" : "false");
+    } catch {
+      // ignore storage errors
+    }
+  }, [railOpen]);
+
+  useEffect(() => {
+    if (!envMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (envMenuRef.current && !envMenuRef.current.contains(e.target as Node)) {
+        setEnvMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointer);
+    return () => window.removeEventListener("mousedown", onPointer);
+  }, [envMenuOpen]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -310,6 +349,7 @@ export function App() {
         setHistoryOpen(false);
         setGuideOpen(false);
         setDomainSummaryOpen(false);
+        setEnvMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -603,10 +643,19 @@ export function App() {
   const starters = buildDynamicStarters(domain);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
   const activeRoleObj = roles.find((r) => r.role_id === activeRole);
+  const roleShortLabel =
+    modelsState.auth_mode === "jwt"
+      ? "JWT 鉴权"
+      : activeRole === "ADMIN"
+        ? "管理员"
+        : activeRoleObj?.display_name.split("（")[0].split(" (")[0] || activeRole;
+  const modelShortLabel =
+    modelsState.mode === "llm" ? modelsState.active_model : "演示模式";
   const totalMetrics = domain?.datasets.reduce((acc, ds) => acc + ds.metrics.length, 0) ?? 0;
   const totalDims = domain?.datasets.reduce((acc, ds) => acc + ds.dimensions.length, 0) ?? 0;
   const latestFreshness = freshness.find((f) => f.latest_ts)?.latest_ts || null;
   const isAsking = turns.some((t) => t.loading);
+  const useDockedWorkbench = tab === "ask" && isDesktopWide;
   useEffect(() => {
     if (isAdmin && tab === "admin" && adminSubTab === "studio") {
       setStudioMounted(true);
@@ -624,15 +673,27 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <button
+            type="button"
             className="icon-btn"
             style={{ height: 28, padding: "0 8px" }}
             onClick={() => {
               loadSessions();
-              setHistoryOpen(true);
+              if (tab === "ask" && isDesktopWide) {
+                setRailOpen((v) => !v);
+              } else {
+                setHistoryOpen(true);
+              }
             }}
-            title="历史对话与收藏夹"
+            title={
+              tab === "ask" && isDesktopWide
+                ? railOpen
+                  ? "收起左侧工作台栏"
+                  : "展开左侧工作台栏"
+                : "历史对话与收藏夹"
+            }
+            aria-label="切换工作台侧栏或历史对话"
           >
-            <History size={13} /> 历史
+            <PanelLeft size={13} /> 历史
           </button>
           <button
             type="button"
@@ -692,84 +753,8 @@ export function App() {
         </nav>
 
         <div className="topbar-actions">
-          {modelsState.auth_mode === "jwt" ? (
-            <span className="badge governed" style={{ cursor: "default" }}>
-              <ShieldCheck size={12} /> JWT 鉴权
-            </span>
-          ) : (
-            roles.length > 0 && (
-              <label className="pill" style={{ padding: "0 8px" }} title="切换或自定义当前问数角色视角，实时验证权限与RLS">
-                <span style={{ color: activeRole === "ADMIN" ? "var(--text-muted)" : "var(--accent)", fontWeight: 600 }}>
-                  视角
-                </span>
-                <select
-                  id="role-switcher"
-                  name="role_switcher"
-                  value={activeRole}
-                  onChange={(e) => {
-                    if (e.target.value === "__MANAGE_ROLES__") {
-                      setTab("admin");
-                      setAdminSubTab("policies");
-                      return;
-                    }
-                    handleRoleSwitch(e.target.value);
-                  }}
-                >
-                  {roles.map((r) => (
-                    <option key={r.role_id} value={r.role_id}>
-                      {r.display_name}
-                    </option>
-                  ))}
-                  {isAdmin && <option value="__MANAGE_ROLES__">＋ 自定义 / 管理视角…</option>}
-                </select>
-              </label>
-            )
-          )}
-          {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
-            <label className="pill" style={{ padding: "0 8px" }}>
-              <span style={{ color: "var(--governed)", fontWeight: 600 }}>LLM</span>
-              <select
-                id="model-switcher"
-                name="model_switcher"
-                value={modelsState.active_model}
-                onChange={(e) => {
-                  if (e.target.value === "__MANAGE_MODELS__") {
-                    setTab("admin");
-                    setAdminSubTab("models");
-                    return;
-                  }
-                  switchActiveModel(e.target.value)
-                    .then((next) => setModelsState(next))
-                    .catch(() => { });
-                }}
-              >
-                {modelsState.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-                {isAdmin && <option value="__MANAGE_MODELS__">＋ 配置 / 追加模型…</option>}
-              </select>
-            </label>
-          ) : isAdmin ? (
-            <button
-              type="button"
-              className="badge exploratory"
-              style={{ cursor: "pointer", border: "1px dashed var(--governed)" }}
-              onClick={() => {
-                setTab("admin");
-                setAdminSubTab("models");
-              }}
-              title="当前未配置大模型，点击前往配置 OpenAI 兼容模型"
-            >
-              未配置模型 · 去配置
-            </button>
-          ) : (
-            <span className="badge exploratory" style={{ cursor: "default" }}>
-              演示规划器
-            </span>
-          )}
           <button
+            type="button"
             className="icon-btn"
             onClick={() => setPaletteOpen(true)}
             title="认证资产与快捷指令 (⌘K)"
@@ -777,16 +762,136 @@ export function App() {
           >
             <Command size={13} /> K
           </button>
-          <button
-            className="icon-btn"
-            onClick={() => setGuideOpen((v) => !v)}
-            style={guideOpen ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
-            title="3 分钟新手互动引导"
-            aria-label="新手引导"
-          >
-            <HelpCircle size={13} />
-          </button>
-          <button className="icon-btn" onClick={() => setDark((d) => !d)} aria-label="切换主题">
+
+          <div className="env-menu-wrap" ref={envMenuRef}>
+            <button
+              type="button"
+              className={`env-menu-trigger ${modelsState.auth_mode !== "jwt" && activeRole !== "ADMIN" ? "restricted" : ""}`}
+              aria-expanded={envMenuOpen}
+              aria-haspopup="dialog"
+              onClick={() => setEnvMenuOpen((v) => !v)}
+              title="切换角色视角、大模型或新手引导"
+            >
+              <SlidersHorizontal size={13} />
+              <span>
+                {roleShortLabel} · {modelShortLabel}
+              </span>
+              <ChevronDown size={12} />
+            </button>
+
+            {envMenuOpen && (
+              <div className="env-popover" role="dialog" aria-label="工作区视角与模型配置">
+                {modelsState.auth_mode === "jwt" ? (
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12.5 }}>
+                    <span style={{ color: "var(--text-muted)" }}>身份鉴权</span>
+                    <span className="badge governed" style={{ cursor: "default" }}>
+                      <ShieldCheck size={12} /> JWT 鉴权生效
+                    </span>
+                  </div>
+                ) : (
+                  roles.length > 0 && (
+                    <label className="studio-field">
+                      <span>问数角色视角（验证行权限与脱敏）</span>
+                      <select
+                        id="role-switcher"
+                        name="role_switcher"
+                        value={activeRole}
+                        onChange={(e) => {
+                          if (e.target.value === "__MANAGE_ROLES__") {
+                            setTab("admin");
+                            setAdminSubTab("policies");
+                            setEnvMenuOpen(false);
+                            return;
+                          }
+                          handleRoleSwitch(e.target.value);
+                          setEnvMenuOpen(false);
+                        }}
+                      >
+                        {roles.map((r) => (
+                          <option key={r.role_id} value={r.role_id}>
+                            {r.display_name}
+                          </option>
+                        ))}
+                        {isAdmin && <option value="__MANAGE_ROLES__">＋ 自定义 / 管理视角…</option>}
+                      </select>
+                    </label>
+                  )
+                )}
+
+                {modelsState.mode === "llm" && modelsState.models.length > 0 ? (
+                  <label className="studio-field">
+                    <span>推理大模型</span>
+                    <select
+                      id="model-switcher"
+                      name="model_switcher"
+                      value={modelsState.active_model}
+                      onChange={(e) => {
+                        if (e.target.value === "__MANAGE_MODELS__") {
+                          setTab("admin");
+                          setAdminSubTab("models");
+                          setEnvMenuOpen(false);
+                          return;
+                        }
+                        switchActiveModel(e.target.value)
+                          .then((next) => setModelsState(next))
+                          .catch(() => { });
+                        setEnvMenuOpen(false);
+                      }}
+                    >
+                      {modelsState.models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                      {isAdmin && <option value="__MANAGE_MODELS__">＋ 配置 / 追加模型…</option>}
+                    </select>
+                  </label>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      当前运行于零依赖「规则演示规划器」
+                    </span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ justifyContent: "center" }}
+                        onClick={() => {
+                          setTab("admin");
+                          setAdminSubTab("models");
+                          setEnvMenuOpen(false);
+                        }}
+                      >
+                        去配置大模型接入…
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{
+                      flex: 1,
+                      justifyContent: "center",
+                      borderColor: guideOpen ? "var(--governed)" : undefined,
+                      color: guideOpen ? "var(--governed)" : undefined,
+                    }}
+                    onClick={() => {
+                      setGuideOpen((v) => !v);
+                      setEnvMenuOpen(false);
+                    }}
+                  >
+                    <HelpCircle size={13} />
+                    {guideOpen ? "收起上手引导" : "3 分钟上手引导"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button type="button" className="icon-btn" onClick={() => setDark((d) => !d)} aria-label="切换主题">
             {dark ? <Sun size={13} /> : <Moon size={13} />}
           </button>
         </div>
@@ -803,528 +908,589 @@ export function App() {
         </div>
       )}
 
-      <main className={`main-container ${tab === "admin" && isAdmin ? "wide" : ""}`}>
-        <OnboardingGuide
-          open={guideOpen}
-          isAdmin={isAdmin}
-          activeRole={activeRole}
-          authMode={modelsState.auth_mode}
-          sampleQuestion={starters[0]}
-          onClose={() => setGuideOpen(false)}
-          onTryAsk={(q) => {
-            setTab("ask");
-            runQuestion(q);
-          }}
-          onOpenBoard={() => setTab("board")}
-          onOpenAdmin={(sub) => {
-            setTab("admin");
-            setAdminSubTab(sub);
-          }}
-          onSwitchRole={handleRoleSwitch}
-        />
-        {tab === "board" && (
-          <BentoBoard
-            dataset={primaryDataset}
-            onJumpToWhy={(prefill) => {
-              if (prefill) setWhyPrefill({ ...prefill, seq: Date.now() });
-              setTab("why");
+      {(() => {
+        const guideNode = (
+          <OnboardingGuide
+            open={guideOpen}
+            isAdmin={isAdmin}
+            activeRole={activeRole}
+            authMode={modelsState.auth_mode}
+            sampleQuestion={starters[0]}
+            onClose={() => setGuideOpen(false)}
+            onTryAsk={(q) => {
+              setTab("ask");
+              runQuestion(q);
             }}
+            onOpenBoard={() => setTab("board")}
+            onOpenAdmin={(sub) => {
+              setTab("admin");
+              setAdminSubTab(sub);
+            }}
+            onSwitchRole={handleRoleSwitch}
           />
-        )}
-        {tab === "why" && <WhyPanel dataset={primaryDataset} prefill={whyPrefill} />}
-        {isAdmin && (
-          <div style={{ display: tab === "admin" ? "block" : "none" }}>
-            <div className="admin-workspace">
-              <aside className="admin-sidebar" aria-label="数据治理导航">
-                {(
-                  [
-                    {
-                      group: "数据与语义",
-                      items: [
-                        ["studio", "数据接入"],
-                        ["semantic", "语义建模"],
-                      ],
-                    },
-                    {
-                      group: "安全与分发",
-                      items: [
-                        ["policies", "权限中心"],
-                        ["embed", "嵌入分发"],
-                        ["models", "模型配置"],
-                      ],
-                    },
-                    {
-                      group: "质量与合规",
-                      items: [
-                        ["calibration", "校准队列"],
-                        ["audit", "审计报表"],
-                        ["harness", "评测门禁"],
-                      ],
-                    },
-                  ] as const
-                ).map(({ group, items }) => (
-                  <div key={group} className="admin-group">
-                    <div className="admin-group-title">{group}</div>
-                    {items.map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`admin-nav-btn ${adminSubTab === key ? "active" : ""}`}
-                        onClick={() => setAdminSubTab(key)}
-                      >
-                        <span>{label}</span>
-                        {key === "studio" && studioBusyLabel && (
-                          <span className="badge governed" style={{ fontSize: 12, padding: "1px 6px" }}>
-                            {studioBusyLabel}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </aside>
+        );
 
-              <div className="admin-main">
-                {studioMounted && (
-                  <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
-                    <StudioView
-                      onPublished={loadMeta}
-                      onGoAsk={() => setTab("ask")}
-                      onGoPolicies={() => setAdminSubTab("policies")}
-                      onBusyChange={setStudioBusyLabel}
-                    />
-                  </div>
-                )}
-                {tab === "admin" && adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
-                {tab === "admin" && adminSubTab === "policies" && (
-                  <PolicyView
-                    dataset={primaryDataset}
-                    activeRole={activeRole}
-                    onSelectRole={handleRoleSwitch}
-                    onRolesChanged={loadMeta}
-                    onJumpToAsk={() => setTab("ask")}
-                  />
-                )}
-                {tab === "admin" && adminSubTab === "models" && (
-                  <ModelConfigView onModelsUpdated={loadMeta} />
-                )}
-                {tab === "admin" && adminSubTab === "embed" && <EmbedGeneratorView />}
-                {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
-                {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
-                {tab === "admin" && adminSubTab === "harness" && <HarnessView />}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "ask" && turns.length === 0 && (
-          <section className="hero-empty">
-            <h1>言必有据，问数求真</h1>
-            <p>
-              像问同事一样用中文提问——出图后点击柱子即可继续下钻，输入 <kbd>@</kbd> 自动联想指标，按{" "}
-              <kbd>⌘K</kbd> 秒出常用报表。
-            </p>
-            <div className="workspace-posture-bar">
-              <span>
-                语义域：<strong style={{ color: "var(--text)" }}>{formatDomainDisplay(domain)}</strong>
-              </span>
-              <button
-                type="button"
-                className="posture-metric-btn"
-                aria-expanded={domainSummaryOpen}
-                onClick={() => setDomainSummaryOpen((v) => !v)}
-              >
-                已治理 {totalMetrics} 个指标 / {totalDims} 个维度
-              </button>
-              {latestFreshness && (
-                <span>
-                  数据更新至 <span className="mono" style={{ color: "var(--text)" }}>{latestFreshness.slice(0, 16)}</span>
-                </span>
-              )}
-              <span>
-                当前视角：<strong style={{ color: "var(--text)" }}>{activeRoleObj?.display_name || activeRole}</strong>
-              </span>
-            </div>
-            {domainSummaryOpen && domain && (
-              <div className="domain-glossary-popover">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>当前域已治理指标与维度清单</strong>
-                  <button type="button" className="icon-btn" onClick={() => setDomainSummaryOpen(false)}>
-                    收起
-                  </button>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {domain.datasets.map((ds) => (
-                    <div key={ds.name} style={{ fontSize: 12.5 }}>
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                        数据集 <span className="mono">{ds.name}</span>（表 <span className="mono">{ds.table}</span>）
-                      </div>
-                      <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
-                        指标：{ds.metrics.map((m) => `${m.label}(${m.name})`).join("、") || "无"}
-                      </div>
-                      <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
-                        维度：{ds.dimensions.map((d) => `${d.aliases[0] || d.name}(${d.name})`).join("、") || "无"}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="starter-grid">
-              {starters.map((q) => (
-                <button key={q} className="starter-chip" onClick={() => runQuestion(q)}>
-                  {q}
-                </button>
-              ))}
-            </div>
-            {(isAdmin || !guideOpen) && (
-              <div style={{ marginTop: 18, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-                {isAdmin && (
+        const askBodyNode = (
+          <>
+            {turns.length === 0 && (
+              <section className="hero-empty">
+                <h1>言必有据，问数求真</h1>
+                <p>
+                  像问同事一样用中文提问——出图后点击柱子即可继续下钻，输入 <kbd>@</kbd> 自动联想指标，按{" "}
+                  <kbd>⌘K</kbd> 秒出常用报表。
+                </p>
+                <div className="workspace-posture-bar">
+                  <span>
+                    语义域：<strong style={{ color: "var(--text)" }}>{formatDomainDisplay(domain)}</strong>
+                  </span>
                   <button
-                    className={domain && domain.datasets.length > 0 ? "icon-btn" : "send-btn"}
-                    style={{ padding: "8px 16px", fontSize: 13 }}
-                    onClick={() => {
-                      setTab("admin");
-                      setAdminSubTab("studio");
-                    }}
+                    type="button"
+                    className="posture-metric-btn"
+                    aria-expanded={domainSummaryOpen}
+                    onClick={() => setDomainSummaryOpen((v) => !v)}
                   >
-                    <Database size={13} style={{ marginRight: 6, verticalAlign: "-2px" }} />
-                    接入我的数据库与表
+                    已治理 {totalMetrics} 个指标 / {totalDims} 个维度
                   </button>
-                )}
-                {!guideOpen && (
-                  <button
-                    className="icon-btn"
-                    style={{
-                      padding: "8px 14px",
-                      borderColor: "var(--governed)",
-                      color: "var(--governed)",
-                      fontWeight: 600,
-                    }}
-                    onClick={() => setGuideOpen(true)}
-                  >
-                    <Compass size={13} /> 3 分钟互动上手引导
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-        )}
-
-        {tab === "ask" && turns.some((t) => !t.loading && t.columns.length > 0) && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 12,
-              fontSize: 12,
-              color: "var(--text-muted)",
-            }}
-          >
-            <span>当前会话共 {turns.length} 轮对话</span>
-            <button
-              className="icon-btn"
-              onClick={() => {
-                const sections = turns
-                  .filter((t) => !t.loading && t.columns.length > 0)
-                  .map((t, idx) => {
-                    const hdr = `| ${t.columns.join(" | ")} |`;
-                    const sep = `| ${t.columns.map(() => "---").join(" | ")} |`;
-                    const body = t.rows
-                      .slice(0, 50)
-                      .map((r) => `| ${t.columns.map((c) => String(r[c] ?? "")).join(" | ")} |`)
-                      .join("\n");
-                    const truncNote =
-                      t.rows.length > 50
-                        ? `\n\n> 注：共 ${t.rows.length} 行，简报仅展示前 50 行，完整数据请导出 Excel。`
-                        : "";
-                    const sqlBlock = t.compiled?.sql ? `\n\`\`\`sql\n${t.compiled.sql}\n\`\`\`\n` : "";
-                    return `## ${idx + 1}. ${t.question}\n\n- 口径轨道：${t.source}\n- 摘要：${t.summary || "-"}\n- 快照 Hash：\`${t.snapshot_hash || "-"}\`\n\n${hdr}\n${sep}\n${body}${truncNote}\n${sqlBlock}`;
-                  });
-                const md = `# Noema 问数分析简报 (${domain?.domain || "report"})\n\n导出时间：${new Date().toISOString()}\n\n${sections.join("\n---\n\n")}`;
-                const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `noema_brief_${sessionId}.md`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
-              <FileText size={12} /> 导出分析简报 (.md)
-            </button>
-          </div>
-        )}
-
-        {tab === "ask" &&
-          turns.map((turn) => (
-            <article key={turn.id} className="turn-card">
-              <div className="turn-header">
-                <span className="turn-question">{turn.question}</span>
-                {!turn.loading && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    {turn.columns.length > 0 && (
-                      <button
-                        className="icon-btn"
-                        onClick={() => {
-                          exportResultXlsx({
-                            title: turn.question || "noema_report",
-                            question: turn.question,
-                            columns: turn.columns,
-                            rows: turn.rows,
-                            sql: turn.compiled?.sql,
-                            track: turn.source,
-                            snapshot_hash: turn.snapshot_hash,
-                          })
-                            .then(() => notifyToast({ ok: true, text: "已导出带口径与审计说明的 Excel 工作簿。" }))
-                            .catch((err) =>
-                              notifyToast({
-                                ok: false,
-                                text: err instanceof Error ? err.message : "导出 Excel 失败",
-                              }),
-                            );
-                        }}
-                      >
-                        <Download size={12} /> 导出 Excel
-                      </button>
-                    )}
-                    {turn.contract && (
-                      <button
-                        className="icon-btn"
-                        disabled={Boolean(pinnedIds[turn.id])}
-                        onClick={() => {
-                          if (!turn.contract) return;
-                          pinBoardCard(turn.question, turn.contract)
-                            .then(() => {
-                              setPinnedIds((p) => ({ ...p, [turn.id]: true }));
-                              notifyToast({
-                                ok: true,
-                                text: "已将该分析卡片固定到「活看板」，支持自动刷新与巡检。",
-                                actionLabel: "去活看板查看 →",
-                                onAction: () => setTab("board"),
-                              });
-                            })
-                            .catch((err) =>
-                              notifyToast({
-                                ok: false,
-                                text: err instanceof Error ? err.message : "固定卡片失败",
-                              }),
-                            );
-                        }}
-                      >
-                        <Pin size={12} /> {pinnedIds[turn.id] ? "已固定" : "Pin 到活看板"}
-                      </button>
-                    )}
-                    <button
-                      className={`badge ${turn.source}`}
-                      onClick={() => (turn.compiled || turn.error_detail) && setDrawerTurnId(turn.id)}
-                    >
-                      {turn.source === "error" ? <AlertTriangle size={13} /> : <ShieldCheck size={13} />}
-                      {turn.source === "trusted_asset"
-                        ? "认证资产 · 证据"
-                        : turn.source === "governed"
-                          ? "治理口径 · 证据"
-                          : turn.source === "exploratory"
-                            ? "探索 SQL · 证据"
-                            : turn.source === "clarify"
-                              ? "待澄清"
-                              : errorBadgeText(turn.error_detail)}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <AgentTimeline
-                steps={turn.timeline}
-                loading={turn.loading}
-                failed={turn.source === "error"}
-                startedAt={turn.startedAt}
-                totalMs={turn.totalMs}
-              />
-
-              {turn.clarification && (
-                <div className="clarify-card">
-                  <strong>{turn.clarification.question}</strong>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                    {turn.clarification.reason}
-                  </div>
-                  <div className="clarify-options">
-                    {turn.clarification.options.map((opt) => (
-                      <button
-                        key={opt.id}
-                        className="clarify-btn"
-                        onClick={() => runQuestion(`${turn.question}（${opt.label}）`)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!turn.loading && turn.contract && primaryDataset && (
-                <QueryPills
-                  contract={turn.contract}
-                  dataset={primaryDataset}
-                  onChange={(next) => handlePillChange(turn.id, next)}
-                />
-              )}
-
-              {!turn.loading && turn.source === "error" ? (
-                <div className="status-banner err" style={{ marginBottom: 8 }}>
-                  <div style={{ fontWeight: 600, color: "var(--text)" }}>{turn.summary}</div>
-                  {turn.error_detail?.hint && (
-                    <div style={{ color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
-                      建议：{turn.error_detail.hint}
-                    </div>
+                  {latestFreshness && (
+                    <span>
+                      数据更新至 <span className="mono" style={{ color: "var(--text)" }}>{latestFreshness.slice(0, 16)}</span>
+                    </span>
                   )}
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      marginTop: 10,
-                    }}
-                  >
-                    {turn.error_detail && (
-                      <>
-                        <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          Trace: {turn.error_detail.trace_id}
-                        </span>
-                        <button className="icon-btn" onClick={() => setDrawerTurnId(turn.id)}>
-                          查看完整诊断
-                        </button>
-                      </>
-                    )}
-                    <button className="icon-btn" onClick={() => runQuestion(turn.question)}>
-                      <RotateCcw size={12} /> 重试提问
-                    </button>
-                  </div>
+                  <span>
+                    当前视角：<strong style={{ color: "var(--text)" }}>{activeRoleObj?.display_name || activeRole}</strong>
+                  </span>
                 </div>
-              ) : (
-                !turn.loading &&
-                turn.summary && (
-                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12, whiteSpace: "pre-line" }}>
-                    {turn.summary}
+                {domainSummaryOpen && domain && (
+                  <div className="domain-glossary-popover">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <strong style={{ fontSize: 13 }}>当前域已治理指标与维度清单</strong>
+                      <button type="button" className="icon-btn" onClick={() => setDomainSummaryOpen(false)}>
+                        收起
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {domain.datasets.map((ds) => (
+                        <div key={ds.name} style={{ fontSize: 12.5 }}>
+                          <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                            数据集 <span className="mono">{ds.name}</span>（表 <span className="mono">{ds.table}</span>）
+                          </div>
+                          <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                            指标：{ds.metrics.map((m) => `${m.label}(${m.name})`).join("、") || "无"}
+                          </div>
+                          <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                            维度：{ds.dimensions.map((d) => `${d.aliases[0] || d.name}(${d.name})`).join("、") || "无"}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                )
-              )}
-
-              {!turn.loading && turn.suggestions && turn.suggestions.length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-                  {turn.suggestions.map((q) => (
-                    <button key={q} className="starter-chip" onClick={() => runQuestion(q)} style={{ color: "var(--text-muted)" }}>
+                )}
+                <div className="starter-grid">
+                  {starters.map((q) => (
+                    <button key={q} className="starter-chip" onClick={() => runQuestion(q)}>
                       {q}
                     </button>
                   ))}
                 </div>
-              )}
+                {(isAdmin || !guideOpen) && (
+                  <div style={{ marginTop: 18, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                    {isAdmin && (
+                      <button
+                        className={domain && domain.datasets.length > 0 ? "icon-btn" : "send-btn"}
+                        style={{ padding: "8px 16px", fontSize: 13 }}
+                        onClick={() => {
+                          setTab("admin");
+                          setAdminSubTab("studio");
+                        }}
+                      >
+                        <Database size={13} style={{ marginRight: 6, verticalAlign: "-2px" }} />
+                        接入我的数据库与表
+                      </button>
+                    )}
+                    {!guideOpen && (
+                      <button
+                        className="icon-btn"
+                        style={{
+                          padding: "8px 14px",
+                          borderColor: "var(--governed)",
+                          color: "var(--governed)",
+                          fontWeight: 600,
+                        }}
+                        onClick={() => setGuideOpen(true)}
+                      >
+                        <Compass size={13} /> 3 分钟互动上手引导
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
 
-              {!turn.loading && turn.columns.length > 0 && (
-                <ChartView
-                  columns={turn.columns}
-                  rows={turn.rows}
-                  dark={dark}
-                  dataset={primaryDataset}
-                  question={turn.question}
-                  onDrill={(mode, val) => handleDrill(turn, mode, val)}
-                />
-              )}
-            </article>
-          ))}
-      </main>
-
-      {tab === "ask" && (
-        <div className="composer-dock">
-          <div className="composer-wrap">
-            {mentionCandidates.length > 0 && (
-              <div className="mention-menu" role="listbox" aria-label="治理指标与维度联想">
-                {mentionCandidates.map((item, idx) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === mentionIndex}
-                    className={`mention-item ${idx === mentionIndex ? "selected" : ""}`}
-                    onMouseEnter={() => setMentionIndex(idx)}
-                    onClick={() => {
-                      const atIdx = input.lastIndexOf("@");
-                      setInput(`${input.slice(0, atIdx)}${item.label} `);
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      {item.kind} · {item.key}
-                    </span>
-                  </button>
-                ))}
+            {turns.some((t) => !t.loading && t.columns.length > 0) && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 12,
+                  fontSize: 12,
+                  color: "var(--text-muted)",
+                }}
+              >
+                <span>当前会话共 {turns.length} 轮对话</span>
+                <button
+                  className="icon-btn"
+                  onClick={() => {
+                    const sections = turns
+                      .filter((t) => !t.loading && t.columns.length > 0)
+                      .map((t, idx) => {
+                        const hdr = `| ${t.columns.join(" | ")} |`;
+                        const sep = `| ${t.columns.map(() => "---").join(" | ")} |`;
+                        const body = t.rows
+                          .slice(0, 50)
+                          .map((r) => `| ${t.columns.map((c) => String(r[c] ?? "")).join(" | ")} |`)
+                          .join("\n");
+                        const truncNote =
+                          t.rows.length > 50
+                            ? `\n\n> 注：共 ${t.rows.length} 行，简报仅展示前 50 行，完整数据请导出 Excel。`
+                            : "";
+                        const sqlBlock = t.compiled?.sql ? `\n\`\`\`sql\n${t.compiled.sql}\n\`\`\`\n` : "";
+                        return `## ${idx + 1}. ${t.question}\n\n- 口径轨道：${t.source}\n- 摘要：${t.summary || "-"}\n- 快照 Hash：\`${t.snapshot_hash || "-"}\`\n\n${hdr}\n${sep}\n${body}${truncNote}\n${sqlBlock}`;
+                      });
+                    const md = `# Noema 问数分析简报 (${domain?.domain || "report"})\n\n导出时间：${new Date().toISOString()}\n\n${sections.join("\n---\n\n")}`;
+                    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `noema_brief_${sessionId}.md`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  <FileText size={12} /> 导出分析简报 (.md)
+                </button>
               </div>
             )}
 
-            <form
-              className="composer-box"
-              onSubmit={(e) => {
-                e.preventDefault();
-                runQuestion(input);
-              }}
-            >
-              <input
-                id="ask-input"
-                name="ask_input"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (mentionCandidates.length === 0) return;
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setMentionIndex((i) => (i + 1) % mentionCandidates.length);
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
-                  } else if (e.key === "Enter" || e.key === "Tab") {
-                    e.preventDefault();
-                    const picked = mentionCandidates[mentionIndex] || mentionCandidates[0];
-                    if (picked) {
-                      const atIdx = input.lastIndexOf("@");
-                      setInput(`${input.slice(0, atIdx)}${picked.label} `);
-                    }
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    const atIdx = input.lastIndexOf("@");
-                    if (atIdx !== -1) {
-                      setInput(input.slice(0, atIdx));
-                    }
-                  }
-                }}
-                placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
-              />
-              {isAsking && (
-                <button
-                  type="button"
-                  className="icon-btn danger"
-                  onClick={() => abortRef.current?.abort()}
-                >
-                  <Square size={12} /> 停止
-                </button>
-              )}
-              <button className="send-btn" type="submit" disabled={!input.trim() || isAsking}>
-                提问
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+            {turns.map((turn) => {
+              const drawerActive = drawerTurnId === turn.id;
+              return (
+                <article key={turn.id} className="turn-card">
+                  <div className="turn-header">
+                    <h3 className="turn-question">{turn.question}</h3>
+                    {!turn.loading && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {turn.columns.length > 0 && (
+                          <button
+                            className="icon-btn"
+                            onClick={() => {
+                              exportResultXlsx({
+                                title: turn.question || "noema_report",
+                                question: turn.question,
+                                columns: turn.columns,
+                                rows: turn.rows,
+                                sql: turn.compiled?.sql,
+                                track: turn.source,
+                                snapshot_hash: turn.snapshot_hash,
+                              })
+                                .then(() => notifyToast({ ok: true, text: "已导出带口径与审计说明的 Excel 工作簿。" }))
+                                .catch((err) =>
+                                  notifyToast({
+                                    ok: false,
+                                    text: err instanceof Error ? err.message : "导出 Excel 失败",
+                                  }),
+                                );
+                            }}
+                          >
+                            <Download size={12} /> 导出 Excel
+                          </button>
+                        )}
+                        {turn.contract && (
+                          <button
+                            className="icon-btn"
+                            disabled={Boolean(pinnedIds[turn.id])}
+                            onClick={() => {
+                              if (!turn.contract) return;
+                              pinBoardCard(turn.question, turn.contract)
+                                .then(() => {
+                                  setPinnedIds((p) => ({ ...p, [turn.id]: true }));
+                                  notifyToast({
+                                    ok: true,
+                                    text: "已将该分析卡片固定到「活看板」，支持自动刷新与巡检。",
+                                    actionLabel: "去活看板查看 →",
+                                    onAction: () => setTab("board"),
+                                  });
+                                })
+                                .catch((err) =>
+                                  notifyToast({
+                                    ok: false,
+                                    text: err instanceof Error ? err.message : "固定卡片失败",
+                                  }),
+                                );
+                            }}
+                          >
+                            <Pin size={12} /> {pinnedIds[turn.id] ? "已固定" : "Pin 到活看板"}
+                          </button>
+                        )}
+                        <button
+                          className={`badge ${turn.source}`}
+                          aria-expanded={drawerActive}
+                          style={drawerActive ? { boxShadow: "0 0 0 2px color-mix(in srgb, var(--governed) 35%, transparent)" } : undefined}
+                          onClick={() =>
+                            (turn.compiled || turn.error_detail) &&
+                            setDrawerTurnId((cur) => (cur === turn.id ? null : turn.id))
+                          }
+                        >
+                          {turn.source === "error" ? <AlertTriangle size={13} /> : <ShieldCheck size={13} />}
+                          {turn.source === "trusted_asset"
+                            ? "认证资产 · 证据"
+                            : turn.source === "governed"
+                              ? "治理口径 · 证据"
+                              : turn.source === "exploratory"
+                                ? "探索 SQL · 证据"
+                                : turn.source === "clarify"
+                                  ? "待澄清"
+                                  : errorBadgeText(turn.error_detail)}
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
-      <EvidenceDrawer
-        turn={activeDrawerTurn}
-        sessionId={sessionId}
-        onClose={() => setDrawerTurnId(null)}
-        onFeedbackSaved={() =>
-          notifyToast({ ok: true, text: "已提交口径反馈至「校准队列」，审批后可沉淀为黄金示例。" })
+                  <AgentTimeline
+                    steps={turn.timeline}
+                    loading={turn.loading}
+                    failed={turn.source === "error"}
+                    startedAt={turn.startedAt}
+                    totalMs={turn.totalMs}
+                  />
+
+                  {turn.clarification && (
+                    <div className="clarify-card">
+                      <strong>{turn.clarification.question}</strong>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                        {turn.clarification.reason}
+                      </div>
+                      <div className="clarify-options">
+                        {turn.clarification.options.map((opt) => (
+                          <button
+                            key={opt.id}
+                            className="clarify-btn"
+                            onClick={() => runQuestion(`${turn.question}（${opt.label}）`)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!turn.loading && turn.source === "error" ? (
+                    <div className="status-banner err" style={{ marginBottom: 8 }}>
+                      <div style={{ fontWeight: 600, color: "var(--text)" }}>{turn.summary}</div>
+                      {turn.error_detail?.hint && (
+                        <div style={{ color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
+                          建议：{turn.error_detail.hint}
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 8,
+                          marginTop: 10,
+                        }}
+                      >
+                        {turn.error_detail && (
+                          <>
+                            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                              Trace: {turn.error_detail.trace_id}
+                            </span>
+                            <button className="icon-btn" onClick={() => setDrawerTurnId(turn.id)}>
+                              查看完整诊断
+                            </button>
+                          </>
+                        )}
+                        <button className="icon-btn" onClick={() => runQuestion(turn.question)}>
+                          <RotateCcw size={12} /> 重试提问
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    !turn.loading &&
+                    turn.summary && <div className="turn-insight-callout">{turn.summary}</div>
+                  )}
+
+                  {!turn.loading && turn.contract && primaryDataset && (
+                    <QueryPills
+                      contract={turn.contract}
+                      dataset={primaryDataset}
+                      onChange={(next) => handlePillChange(turn.id, next)}
+                    />
+                  )}
+
+                  {!turn.loading && turn.columns.length > 0 && (
+                    <ChartView
+                      columns={turn.columns}
+                      rows={turn.rows}
+                      dark={dark}
+                      dataset={primaryDataset}
+                      question={turn.question}
+                      onDrill={(mode, val) => handleDrill(turn, mode, val)}
+                    />
+                  )}
+
+                  {!turn.loading && turn.suggestions && turn.suggestions.length > 0 && (
+                    <div className="turn-followups">
+                      <span className="turn-followups-label">继续追问</span>
+                      {turn.suggestions.map((q) => (
+                        <button key={q} className="followup-chip" onClick={() => runQuestion(q)}>
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </>
+        );
+
+        const composerNode = (
+          <div className={`composer-dock ${useDockedWorkbench ? "in-workbench" : ""}`}>
+            <div className="composer-wrap">
+              {mentionCandidates.length > 0 && (
+                <div className="mention-menu" role="listbox" aria-label="治理指标与维度联想">
+                  {mentionCandidates.map((item, idx) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === mentionIndex}
+                      className={`mention-item ${idx === mentionIndex ? "selected" : ""}`}
+                      onMouseEnter={() => setMentionIndex(idx)}
+                      onClick={() => {
+                        const atIdx = input.lastIndexOf("@");
+                        setInput(`${input.slice(0, atIdx)}${item.label} `);
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                        {item.kind} · {item.key}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                className="composer-box"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runQuestion(input);
+                }}
+              >
+                <input
+                  ref={askInputRef}
+                  id="ask-input"
+                  name="ask_input"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (mentionCandidates.length === 0) return;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                    } else if (e.key === "Enter" || e.key === "Tab") {
+                      e.preventDefault();
+                      const picked = mentionCandidates[mentionIndex] || mentionCandidates[0];
+                      if (picked) {
+                        const atIdx = input.lastIndexOf("@");
+                        setInput(`${input.slice(0, atIdx)}${picked.label} `);
+                      }
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      const atIdx = input.lastIndexOf("@");
+                      if (atIdx !== -1) {
+                        setInput(input.slice(0, atIdx));
+                      }
+                    }
+                  }}
+                  placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
+                />
+                {isAsking && (
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    onClick={() => abortRef.current?.abort()}
+                  >
+                    <Square size={12} /> 停止
+                  </button>
+                )}
+                <button className="send-btn" type="submit" disabled={!input.trim() || isAsking}>
+                  提问
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+
+        if (useDockedWorkbench) {
+          return (
+            <div className={`ask-workbench ${railOpen ? "has-rail" : ""} ${activeDrawerTurn ? "has-inspector" : ""}`}>
+              <SessionSidebar
+                open={railOpen}
+                variant="docked"
+                sessions={sessions}
+                activeSessionId={sessionId}
+                domain={domain}
+                onClose={() => setRailOpen(false)}
+                onNewChat={handleNewChat}
+                onSelectSession={handleSelectSession}
+                onTogglePin={handleTogglePin}
+                onDeleteSession={handleDeleteSession}
+                onInsertTerm={(term) => {
+                  setInput((prev) => `${prev ? `${prev} ` : ""}${term} `);
+                  askInputRef.current?.focus();
+                }}
+              />
+              <div className="workbench-center">
+                <main className="main-container workbench-main">
+                  {guideNode}
+                  {askBodyNode}
+                </main>
+                {composerNode}
+              </div>
+              <EvidenceDrawer
+                variant="docked"
+                turn={activeDrawerTurn}
+                sessionId={sessionId}
+                onClose={() => setDrawerTurnId(null)}
+                onFeedbackSaved={() =>
+                  notifyToast({ ok: true, text: "已提交口径反馈至「校准队列」，审批后可沉淀为黄金示例。" })
+                }
+              />
+            </div>
+          );
         }
-      />
+
+        return (
+          <>
+            <main className={`main-container ${tab === "admin" && isAdmin ? "wide" : ""}`}>
+              {guideNode}
+              {tab === "board" && (
+                <BentoBoard
+                  dataset={primaryDataset}
+                  dark={dark}
+                  onJumpToWhy={(prefill) => {
+                    if (prefill) setWhyPrefill({ ...prefill, seq: Date.now() });
+                    setTab("why");
+                  }}
+                />
+              )}
+              {tab === "why" && <WhyPanel dataset={primaryDataset} prefill={whyPrefill} />}
+              {isAdmin && (
+                <div style={{ display: tab === "admin" ? "block" : "none" }}>
+                  <div className="admin-workspace">
+                    <aside className="admin-sidebar" aria-label="数据治理导航">
+                      {(
+                        [
+                          {
+                            group: "数据与语义",
+                            items: [
+                              ["studio", "数据接入"],
+                              ["semantic", "语义建模"],
+                            ],
+                          },
+                          {
+                            group: "安全与分发",
+                            items: [
+                              ["policies", "权限中心"],
+                              ["embed", "嵌入分发"],
+                              ["models", "模型配置"],
+                            ],
+                          },
+                          {
+                            group: "质量与合规",
+                            items: [
+                              ["calibration", "校准队列"],
+                              ["audit", "审计报表"],
+                              ["harness", "评测门禁"],
+                            ],
+                          },
+                        ] as const
+                      ).map(({ group, items }) => (
+                        <div key={group} className="admin-group">
+                          <div className="admin-group-title">{group}</div>
+                          {items.map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              className={`admin-nav-btn ${adminSubTab === key ? "active" : ""}`}
+                              onClick={() => setAdminSubTab(key)}
+                            >
+                              <span>{label}</span>
+                              {key === "studio" && studioBusyLabel && (
+                                <span className="badge governed" style={{ fontSize: 12, padding: "1px 6px" }}>
+                                  {studioBusyLabel}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </aside>
+
+                    <div className="admin-main">
+                      {studioMounted && (
+                        <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
+                          <StudioView
+                            onPublished={loadMeta}
+                            onGoAsk={() => setTab("ask")}
+                            onGoPolicies={() => setAdminSubTab("policies")}
+                            onBusyChange={setStudioBusyLabel}
+                          />
+                        </div>
+                      )}
+                      {tab === "admin" && adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
+                      {tab === "admin" && adminSubTab === "policies" && (
+                        <PolicyView
+                          dataset={primaryDataset}
+                          activeRole={activeRole}
+                          onSelectRole={handleRoleSwitch}
+                          onRolesChanged={loadMeta}
+                          onJumpToAsk={() => setTab("ask")}
+                        />
+                      )}
+                      {tab === "admin" && adminSubTab === "models" && (
+                        <ModelConfigView onModelsUpdated={loadMeta} />
+                      )}
+                      {tab === "admin" && adminSubTab === "embed" && <EmbedGeneratorView />}
+                      {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
+                      {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
+                      {tab === "admin" && adminSubTab === "harness" && <HarnessView />}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {tab === "ask" && askBodyNode}
+            </main>
+            {tab === "ask" && composerNode}
+            <EvidenceDrawer
+              variant="overlay"
+              turn={activeDrawerTurn}
+              sessionId={sessionId}
+              onClose={() => setDrawerTurnId(null)}
+              onFeedbackSaved={() =>
+                notifyToast({ ok: true, text: "已提交口径反馈至「校准队列」，审批后可沉淀为黄金示例。" })
+              }
+            />
+          </>
+        );
+      })()}
 
       <CommandPalette
         open={paletteOpen}
@@ -1345,8 +1511,10 @@ export function App() {
 
       <SessionSidebar
         open={historyOpen}
+        variant="overlay"
         sessions={sessions}
         activeSessionId={sessionId}
+        domain={domain}
         onClose={() => setHistoryOpen(false)}
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Bell, Clock, RefreshCw, ShieldCheck, Trash2, TrendingUp } from "lucide-react";
+import { Activity, BarChart3, Bell, Clock, RefreshCw, ShieldCheck, Table2, Trash2, TrendingUp } from "lucide-react";
 import {
   configurePulseScheduler,
   createPulseRule,
@@ -11,6 +11,7 @@ import {
   fetchPulseScheduler,
   runPulseCheck,
 } from "../api";
+import { ChartView } from "./ChartView";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { notifyToast } from "./ToastHost";
 import type { WhyPrefill } from "./WhyPanel";
@@ -18,11 +19,13 @@ import type { BoardCardLive, DatasetMeta, PulseAlertItem, PulseRuleItem, PulseSc
 
 interface Props {
   dataset: DatasetMeta | undefined;
+  dark?: boolean;
   onJumpToWhy: (prefill?: Omit<WhyPrefill, "seq">) => void;
 }
 
-export function BentoBoard({ dataset, onJumpToWhy }: Props) {
+export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
   const [cards, setCards] = useState<BoardCardLive[]>([]);
+  const [cardModes, setCardModes] = useState<Record<string, "chart" | "table">>({});
   const [rules, setRules] = useState<PulseRuleItem[]>([]);
   const [alerts, setAlerts] = useState<PulseAlertItem[]>([]);
   const [scheduler, setScheduler] = useState<PulseSchedulerStatus | null>(null);
@@ -177,8 +180,8 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <section className="turn-card">
-        <div className="turn-header">
+      <section className="turn-card" style={{ marginBottom: 0 }}>
+        <div className="turn-header" style={{ marginBottom: cards.length === 0 ? 12 : 0 }}>
           <div>
             <h2 className="turn-question">Bento 网格活看板</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
@@ -190,31 +193,62 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
           </button>
         </div>
 
-        {cards.length === 0 ? (
+        {cards.length === 0 && (
           <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
             暂无已固定卡片。在“问数台”任意治理卡片右上角点击 <strong>Pin 到活看板</strong> 即可收藏。
           </div>
-        ) : (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))",
-              gap: 12,
-            }}
-          >
-            {cards.map((card) => (
-              <div
-                key={card.id}
-                style={{
-                  border: "1px solid var(--border)",
-                  borderRadius: 12,
-                  padding: 14,
-                  background: "var(--bg)",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>{card.title}</strong>
-                  <div style={{ display: "flex", gap: 6 }}>
+        )}
+      </section>
+
+      {cards.length > 0 && (
+        <div className="bento-grid">
+          {cards.map((card) => {
+            const exec = card.execution;
+            const cols = exec?.columns ?? [];
+            const rows = exec?.rows ?? [];
+            const numCol = cols.find(
+              (c, idx) =>
+                idx > 0 &&
+                rows.some((r) => typeof r[c] === "number" && Number.isFinite(Number(r[c]))),
+            ) || cols.find((c) => rows.some((r) => typeof r[c] === "number"));
+            const dimCol = cols[0] && cols[0] !== numCol ? cols[0] : null;
+            const canChart = Boolean(exec && numCol && cols.length >= 2 && rows.length > 0);
+            const activeMode = cardModes[card.id] || (canChart ? "chart" : "table");
+
+            const numLabel = numCol
+              ? dataset?.metrics.find((m) => m.name === numCol)?.label || numCol
+              : "";
+            const totalSum = numCol
+              ? rows.reduce((sum, r) => sum + (typeof r[numCol] === "number" ? Number(r[numCol]) : 0), 0)
+              : null;
+            const topRow =
+              numCol && dimCol && rows.length > 0
+                ? [...rows].sort(
+                    (a, b) => Number(b[numCol] ?? 0) - Number(a[numCol] ?? 0),
+                  )[0]
+                : null;
+
+            return (
+              <article key={card.id} className="turn-card bento-card">
+                <div className="turn-header" style={{ marginBottom: 8 }}>
+                  <strong style={{ fontSize: 14 }}>{card.title}</strong>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {canChart && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={activeMode === "chart" ? "切换为明细表格" : "切换为可视化图表"}
+                        onClick={() =>
+                          setCardModes((m) => ({
+                            ...m,
+                            [card.id]: activeMode === "chart" ? "table" : "chart",
+                          }))
+                        }
+                      >
+                        {activeMode === "chart" ? <Table2 size={12} /> : <BarChart3 size={12} />}
+                        {activeMode === "chart" ? "表格" : "图表"}
+                      </button>
+                    )}
                     <button
                       className="icon-btn"
                       title="带入指标与周期至根因调查"
@@ -243,49 +277,86 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                 </div>
 
                 {card.error ? (
-                  <div style={{ marginTop: 8, fontSize: 12, color: "var(--accent)" }}>{card.error}</div>
-                ) : card.execution ? (
-                  <div style={{ marginTop: 10, overflowX: "auto" }}>
-                    <table className="data-table" style={{ fontSize: 12 }}>
-                      <thead>
-                        <tr>
-                          {card.execution.columns.map((c) => {
-                            const sample = card.execution?.rows.find((row) => row[c] !== null && row[c] !== undefined)?.[c];
-                            const isNum = typeof sample === "number";
-                            return (
-                              <th key={c} className={isNum ? "num" : undefined}>
-                                {c}
-                              </th>
-                            );
-                          })}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {card.execution.rows.slice(0, 5).map((r, idx) => (
-                          <tr key={idx}>
-                            {card.execution?.columns.map((c) => {
-                              const v = r[c];
-                              const text =
-                                typeof v === "number"
-                                  ? v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
-                                  : String(v ?? "");
-                              return (
-                                <td key={c} className={typeof v === "number" ? "mono num" : undefined}>
-                                  {text}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <div className="status-banner err" style={{ marginBottom: 0 }}>{card.error}</div>
+                ) : exec ? (
+                  <>
+                    {totalSum !== null && numLabel && (
+                      <div className="bento-kpi-strip">
+                        <div>
+                          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{numLabel}汇总</div>
+                          <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>
+                            {totalSum.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}
+                          </div>
+                        </div>
+                        {topRow && dimCol && numCol && (
+                          <div style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "right" }}>
+                            领先：{String(topRow[dimCol] ?? "")}（
+                            <span className="mono" style={{ color: "var(--text)", fontWeight: 600 }}>
+                              {Number(topRow[numCol] ?? 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}
+                            </span>
+                            ）
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeMode === "chart" && canChart ? (
+                      <ChartView
+                        columns={exec.columns}
+                        rows={exec.rows}
+                        dark={dark}
+                        dataset={dataset}
+                        question={card.title}
+                        compact
+                      />
+                    ) : (
+                      <div style={{ overflowX: "auto" }}>
+                        <table className="data-table" style={{ fontSize: 12 }}>
+                          <thead>
+                            <tr>
+                              {exec.columns.map((c) => {
+                                const sample = exec.rows.find((row) => row[c] !== null && row[c] !== undefined)?.[c];
+                                const isNum = typeof sample === "number";
+                                const label =
+                                  dataset?.metrics.find((m) => m.name === c)?.label ||
+                                  dataset?.dimensions.find((d) => d.name === c)?.aliases[0] ||
+                                  c;
+                                return (
+                                  <th key={c} className={isNum ? "num" : undefined}>
+                                    {label}
+                                  </th>
+                                );
+                              })}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {exec.rows.slice(0, 6).map((r, idx) => (
+                              <tr key={idx}>
+                                {exec.columns.map((c) => {
+                                  const v = r[c];
+                                  const text =
+                                    typeof v === "number"
+                                      ? v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+                                      : String(v ?? "");
+                                  return (
+                                    <td key={c} className={typeof v === "number" ? "mono num" : undefined}>
+                                      {text}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
                 ) : null}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       <section className="turn-card">
         <div className="turn-header">

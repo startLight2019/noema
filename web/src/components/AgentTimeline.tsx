@@ -43,9 +43,17 @@ export function AgentTimeline({ steps, loading, failed, startedAt, totalMs }: Pr
       ? `执行中断 · 共 ${realSteps.length} 步`
       : `已完成 · 共 ${realSteps.length} 步${totalMs !== undefined ? ` · 总耗时 ${fmt(totalMs)}` : ""}`;
 
+  const triggerClass = loading || failed ? "agent-timeline-head" : "agent-timeline-compact-btn";
+
   return (
-    <div className={`agent-timeline ${failed ? "failed" : ""} ${loading ? "live" : ""}`}>
-      <button className="agent-timeline-head" onClick={() => setOpen((v) => !v)}>
+    <div
+      className={
+        loading || failed
+          ? `agent-timeline ${failed ? "failed" : ""} ${loading ? "live" : ""}`
+          : "agent-timeline-compact"
+      }
+    >
+      <button type="button" className={triggerClass} onClick={() => setOpen((v) => !v)}>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         {loading ? (
           <RotateCw size={13} className="spin" />

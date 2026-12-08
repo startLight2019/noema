@@ -24,10 +24,16 @@
 
 ## Visual Tour
 
-| Paper-Inspired Ask Workbench (Light) | Query Pills + Charts + Drill-Down |
+<p align="center">
+  <img src="docs/assets/hero-light.png" alt="Noema Split Ask Workbench (Light)" width="100%" />
+  <br />
+  <sub><b>Modern Split Ask Workbench (Light)</b> — Decluttered top bar, collapsible session + quick-term left rail, and paper-inspired posture canvas</sub>
+</p>
+
+| Query Pills + Split Evidence Inspector | Visual Bento Live Board |
 | :---: | :---: |
-| ![Noema Ask Workbench](docs/assets/hero-light.png) | ![Noema Query Pills and Charts](docs/assets/ask-chart-pills.png) |
-| **Multi-Step Why Attribution + Claims Verification** | **RBAC / RLS / Column Masking Console (Dark)** |
+| ![Noema Query Pills and Split Evidence Inspector](docs/assets/ask-chart-pills.png) | ![Noema Visual Bento Live Board](docs/assets/bento-board.png) |
+| **Multi-Step Why Attribution + Divergence Bars** | **RBAC / RLS / Column Masking Console (Dark)** |
 | ![Noema Why Attribution](docs/assets/why-attribution.png) | ![Noema RBAC Policy Console](docs/assets/admin-dark.png) |
 
 ---
