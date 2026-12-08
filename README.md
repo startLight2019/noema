@@ -1,56 +1,171 @@
-# Noema（格物问数）
+<div align="center">
 
-> **Noema** (*Νόημα*) — 被意向性精准锚定的清晰意义对象。
-> 轻量、协议干净（Apache-2.0）、契约优先（Contract-first）的 Python 企业级智能问数与主动分析平台。
+# Noema
 
-## 核心能力全景（v1.0 – v2.0）
+**Contract-first, governed enterprise Data Agent & ChatBI engine**
 
-- **双轨安全查询引擎**：
-  - **Track A（治理轨道）**：已建模业务域走 `QueryContract`（Pydantic 强校验）→ `sqlglot` AST 确定性编译与行列权限注入，指标口径零漂移。
-  - **Track B（探索逃生舱）**：未建模临时探索走 AST 只读校验 + 白名单校验 + 强制外包行权限子查询，显式标注 `[治理口径]` / `[探索 SQL]`。
-- **MySQL / PostgreSQL & 企业异构数据源**：原生支持 MySQL / PG 自动探测与实库执行，并提供纯 JDK 17 零依赖 **Java JDBC Sidecar**（[sidecars/java-jdbc](sidecars/java-jdbc/README.md)）对接 Oracle / 达梦 / 人大金仓 / Hive / Doris。
-- **多步 “Why” 根因调查 + 制度口径引用**：自动遍历非时间维度执行受控下钻、加法归因拆解与 `claims` 数学复算，并自动检索挂载的 Markdown 业务口径手册引用。
-- **主动智能与活看板**：Bento Grid 活看板（Pin to Board 实时重算）与 **Pulse 主动异动监控**（自动归因 + 企微 / 飞书 / Webhook 推送）。
-- **优雅交互与开放生态**：
-  - **Web 控制台**：Query Pills（免 LLM 毫秒重跑）、`@` 指标联想、`⌘K` 认证资产面板、图表点击下钻、右侧证据抽屉、点踩校准队列与 YAML ↔ 运行时双向热更新。
-  - **全协议接入**：Python SDK（`noema.sdk.NoemaClient`）、SSH/CLI 交互终端（`python -m noema.tui`）、AG-UI 流式 API、标准 **MCP Server** 与 **A2A Agent 协议**（`/.well-known/agent.json`）。
+[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/DESIGN.md) · [Deployment](docs/DEPLOY.md) · [Roadmap](docs/ROADMAP.md)
 
-## 快速开始
+[![CI](https://github.com/startLight2019/noema/actions/workflows/ci.yml/badge.svg)](https://github.com/startLight2019/noema/actions/workflows/ci.yml)
+[![Docker Publish](https://github.com/startLight2019/noema/actions/workflows/docker.yml/badge.svg)](https://github.com/startLight2019/noema/actions/workflows/docker.yml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-2c5e4f.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776ab.svg)](pyproject.toml)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20%7C%20HTTP-c44d2d.svg)](src/noema/mcp/server.py)
+[![Harness](https://img.shields.io/badge/Agent%20Harness-65%2F65%20Passed-2c5e4f.svg)](eval/harness.py)
 
-### 1. 一键本地启动
+</div>
+
+---
+
+> **Noema** (*Νόημα*) — an object of thought made clear and anchored by intent.
+> An Apache-2.0, lightweight, **Contract-first** Python engine built so LLMs never improvise unaudited SQL against your production tables.
+
+---
+
+## Visual Tour
+
+| Paper-Inspired Ask Workbench (Light) | Query Pills + Charts + Drill-Down |
+| :---: | :---: |
+| ![Noema Ask Workbench](docs/assets/hero-light.png) | ![Noema Query Pills and Charts](docs/assets/ask-chart-pills.png) |
+| **Multi-Step Why Attribution + Claims Verification** | **RBAC / RLS / Column Masking Console (Dark)** |
+| ![Noema Why Attribution](docs/assets/why-attribution.png) | ![Noema RBAC Policy Console](docs/assets/admin-dark.png) |
+
+---
+
+## Why Noema? (Dual-Track Deterministic Core)
+
+Most ChatBI / Text-to-SQL projects feed table schemas directly to an LLM and execute whatever SQL comes back. When metric definitions change, filters get dropped, or permissions rely on system prompts, hallucinations turn into financial and security incidents.
+
+Noema separates **intent understanding** (LLM or deterministic planner) from **query compilation & security enforcement** ([`src/noema/core/`](src/noema/core/) has zero LLM or Web framework dependencies):
+
+```mermaid
+flowchart LR
+    U["User / MCP Client / A2A Agent"] --> O["Agent & Semantic Layer"]
+    O -->|"Modeled Metric & Dim (Track A)"| C["QueryContract (Pydantic)"]
+    O -->|"Unmodeled Ad-hoc (Track B)"| E["Read-Only AST Escape Hatch"]
+    C --> G["sqlglot AST Compiler + RLS & Column Masking"]
+    E --> G
+    G --> DB["SQLite / MySQL / PostgreSQL / Java JDBC Sidecar"]
+    DB --> V["Claims Math Verifier + Insights"]
+    V --> OUT["Web Workbench / Embed / Bento & Pulse"]
+```
+
+- **Track A (Governed Orbit)**: Modeled domains validate a structured `QueryContract` via Pydantic, deterministically compile SQL through `sqlglot` AST transforms, and inject row-level security (`WHERE`) and column masking (`hide` / `mask_phone` / `hash`).
+- **Track B (Controlled Exploratory Orbit)**: Explicitly disabled for unprivileged roles; requires `sqlglot` AST single-statement read-only verification, table allowlisting, forced subquery RLS wrapping, and clamped `LIMIT`.
+- **Zero-LLM Re-execution (Query Pills & Drill-Down)**: Adjusting dimensions, metrics, time grain, filters, or clicking chart bars re-runs deterministically via the compiler in milliseconds.
+
+---
+
+## How Noema Compares
+
+Every architecture trades off flexibility, footprint, and governance depth. Here is how Noema compares objectively against four common approaches:
+
+| Capability | **Noema (v0.2)** | RAG Text-to-SQL SDKs (e.g., Vanna.ai) | Semantic-First Stacks (e.g., WrenAI) | Heavyweight BI / Multi-Agent Platforms (e.g., DB-GPT, SuperSonic) | Closed SaaS ChatBI (Tableau Pulse / Genie / Quick BI) |
+| --- | --- | --- | --- | --- | --- |
+| **Primary Architecture** | Contract-first Python engine (`QueryContract` + `sqlglot` AST) | Prompt/RAG SQL generation library | Multi-service semantic MDL + UI | Full platform / multi-component suite | Vendor-hosted proprietary BI |
+| **Core Kernel Isolation** | Pure `noema.core` (0 LLM/Web imports, 65-case offline harness) | Coupled to LLM & vector runner | Service-oriented MDL engine | Heavy runtime dependencies | Closed vendor backend |
+| **Row / Column Security** | Deterministic AST RLS injection + result column masking | DIY by caller | Access control at workspace/view level | Platform RBAC integration | Mature enterprise vendor IAM |
+| **Attribution & Proof** | Multi-step Why decomposition + additive claims verification + glossary quotes | Manual / custom code | Text explanation + SQL | Partial anomaly / chart summary | Strong proprietary insights (e.g., Pulse) |
+| **Zero-Dep Local Boot** | Single process (`uv run python -m noema.server` + embedded SQLite demo) | Python script quickstart | Multi-container Docker Compose | Multi-container / Java + Python | SaaS signup / license required |
+| **Heterogeneous / China DBs** | Built-in MySQL/PG + optional zero-dep JDK 17 JDBC Sidecar | Via Python DB drivers | Connector plugins | Connector plugins | Commercial connectors |
+| **Open Agent Protocols** | Native MCP Server (`stdio` / HTTP) + A2A + Restricted Embed JWT | Python API | API / MCP | SDK / API | Vendor API / proprietary embeds |
+
+### Scope & Honest Non-Goals
+- **What Noema is**: A lightweight, auditable governed BI question-answering, attribution, and proactive alerting engine you can self-host or embed inside your own agent workflows.
+- **What Noema is not**: A pixel-perfect spreadsheet report designer or complex multi-tab dashboard studio; also, full multi-tenant workspace isolation is currently documented in RFC ([`docs/MULTI_TENANT_RFC.md`](docs/MULTI_TENANT_RFC.md)) rather than enforced across multi-tenant API routes today.
+
+---
+
+## Key Capabilities
+
+- **Dual-Track Security Engine**: `QueryContract` Pydantic contracts (Track A) + fail-closed `sqlglot` AST exploratory guardrails (Track B) + uploaded document HTML/prompt-injection sanitizer (`docs/extract` & Modeling Studio).
+- **Why Root-Cause Engine & Claims Verification**: Iterates non-time dimensions, computes additive contribution deltas (`ΣΔ`) with deterministic conservation checks, and retrieves Markdown business glossary citations.
+- **Bento Live Board & Pulse Alerting**: Pin live governed cards (`Pin to Board`) and configure periodic anomaly checks pushing to WeCom, Feishu, or generic Webhooks.
+- **Visual Governance Workbench**:
+  - **Data Studio**: MySQL/PG table introspection, zero-FK relation discovery with sample-overlap validation, AI semantic draft generation, YAML ↔ runtime hot updates, and one-click version rollback.
+  - **RBAC, OIDC & Embed Distribution**: Custom role RLS/column masking policies, JWKS-verified OIDC (`entry_points`) + JWT key rotation, and restricted Embed JWT (`/embed`, `/embed.js`) for CRM/portal/Dify embedding.
+- **Production Storage & Observability**: Zero-config SQLite by default; switches seamlessly to PostgreSQL (`NOEMA_PG_DSN`) for `AuditSink` & `SessionStore`, plus Prometheus `/metrics`, `/api/v1/datasource/freshness`, and Excel/Markdown export.
+- **Open Ecosystem**: Python SDK (`noema.sdk.NoemaClient`), interactive TUI (`python -m noema.tui`), AG-UI SSE streaming, A2A agent card (`/.well-known/agent.json`), optional vector retriever plugins (`noema.retrievers`), and a native **MCP Server** (`noema-mcp`).
+
+---
+
+## Quick Start
+
+### Option 1: 10-Second Zero-Config Docker
+
+Run the prebuilt image with built-in SQLite demo data (`sales_order`) and zero external dependencies:
 
 ```bash
+docker run -d --name noema -p 8088:8088 ghcr.io/startlight2019/noema:latest
+```
+
+Open [http://127.0.0.1:8088/](http://127.0.0.1:8088/). Pass `-e NOEMA_DATASOURCE_URL=...` and `-e NOEMA_LLM_API_KEY=...` (or mount `.env`) to connect your own database and OpenAI-compatible LLM.
+
+### Option 2: Run From Source (`uv` + Node.js)
+
+```bash
+git clone https://github.com/startLight2019/noema.git
+cd noema
 uv sync
 cd web && npm install && npm run build && cd ..
 uv run python -m noema.server
 ```
 
-浏览器打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/)（配置 `.env` 时按 `NOEMA_PORT` 访问）。未配置 `.env` 时自动启用 SQLite 合成销售演示库与零配置演示规划器；配置 `NOEMA_DATASOURCE_URL` 与 `NOEMA_LLM_*` 后立即连接真实数据库与大模型。
+Copy [`.env.example`](.env.example) to `.env` when ready to configure PostgreSQL persistence, JWT/OIDC auth, rate limiting, or real data warehouses. For Docker Compose (including the optional Java 17 JDBC Sidecar for Oracle / Dameng / Kingbase / Doris), see [`docker-compose.yml`](docker-compose.yml) and [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-### 2. 终端 TUI 与 Docker Compose 部署
+### Option 3: Mount as an MCP Server or CLI TUI
+
+Expose Noema's governed metrics (`list_metrics`, `ask_data`, `run_contract`, `explain_contract`, `investigate_why`, `search_glossary`, `get_data_freshness`) over `stdio` or `streamable-http`:
+
+```json
+{
+  "mcpServers": {
+    "noema": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/noema", "run", "noema-mcp"]
+    }
+  }
+}
+```
+
+Or explore from the terminal TUI:
 
 ```bash
 uv run python -m noema.tui
-docker compose up -d --build
 ```
 
-### 3. 测试、L2 50 题评测与架构护栏
+---
+
+## Benchmarks & Quality Gates
+
+All guardrails and deterministic benchmarks run offline without network access:
 
 ```bash
-uv run pytest -v
-uv run python eval/runner.py
+uv run pytest -v                                   # 108 passed, 2 skipped (external PG integration gated by env)
+uv run python eval/harness.py --mode deterministic # 65/65 passed (overall=100.0%, security=100.0%)
+uv run python eval/runner.py                       # 50/50 L2 compiler & security benchmark passed
 uv run ruff check src tests scripts eval
-uv run python scripts/check_guardrails.py
+uv run python scripts/check_guardrails.py          # Verifies <= 300 lines/file under src/noema/ and core/ purity
 ```
 
-真实 LLM 黄金集评测（需 `.env` 配置 `NOEMA_LLM_*`，7 题结构化断言 + 安全红线，退出码门禁 ≥ 85%）：
+To evaluate your live LLM against the 7-case golden redline suite (requires `NOEMA_LLM_*` in `.env`, fails below 85%):
 
 ```bash
-uv run python eval/harness.py --mode live-llm --models <模型名> --json-out eval/report.json
+uv run python eval/harness.py --mode live-llm --models <model-name> --json-out eval/report.json
 ```
 
-详细产品与架构设计见 [docs/DESIGN.md](docs/DESIGN.md)，产品化路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，工程护栏见 [AGENTS.md](AGENTS.md)。
+---
 
-## 许可证
+## Documentation & Community
 
-Apache License 2.0，详见 [LICENSE](LICENSE)。
+- Architecture & Core Principles: [`docs/DESIGN.md`](docs/DESIGN.md)
+- Production & Sandbox Deployment: [`docs/DEPLOY.md`](docs/DEPLOY.md)
+- Product Roadmap & AgentScope 2.0 Integration: [`docs/ROADMAP.md`](docs/ROADMAP.md)
+- Multi-Tenant Workspace Design RFC: [`docs/MULTI_TENANT_RFC.md`](docs/MULTI_TENANT_RFC.md)
+- Engineering Guardrails for Contributors & Agents: [`AGENTS.md`](AGENTS.md)
+- Contributing Guide: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- Security Policy: [`SECURITY.md`](SECURITY.md)
+- Changelog: [`CHANGELOG.md`](CHANGELOG.md)
+
+Primary repository: [GitHub (`startLight2019/noema`)](https://github.com/startLight2019/noema) · China mirror: [Gitee (`startlight123/noema`)](https://gitee.com/startlight123/noema).  
+Licensed under the [Apache License 2.0](LICENSE).

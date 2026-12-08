@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/startLight2019/noema/security/advisories/new
+    about: Report RLS/auth bypasses, SQL injection, or credential issues privately.
+  - name: Architecture & Roadmap
+    url: https://github.com/startLight2019/noema/blob/main/docs/ROADMAP.md
+    about: Review planned P1/P2/P3 priorities and AgentScope 2.0 integration boundaries.

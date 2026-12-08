@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new adapter, governance policy capability, chart type, or workflow integration
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case & Motivation
+      description: What analytical, security governance, or integration workflow does this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Please check AGENTS.md — core/ stays LLM/web-free and modules remain <= 300 lines.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Alignment
+      options:
+        - label: I checked docs/ROADMAP.md to see if this is already planned.
+        - label: This keeps src/noema/core/ deterministic without heavy framework coupling.

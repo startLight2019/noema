@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a reproducible defect, UI glitch, or unexpected SQL compilation behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Note: for potential **security vulnerabilities** (RLS/masking bypass, auth escalation, SQL injection), please use [Private Security Advisories](https://github.com/startLight2019/noema/security/advisories/new) instead of public issues.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Minimal config, sanitized contract/question, and steps to reproduce.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Runtime Mode
+      options:
+        - Local source (`uv run python -m noema.server`)
+        - Docker / Compose
+        - MCP Server (`noema-mcp`)
+        - Embed mode (`/embed`)
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Version & Environment
+      placeholder: "e.g., Noema v0.2.0, Python 3.12, SQLite/MySQL/PostgreSQL"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Trace / Diagnostics
+      description: Sanitized traceback or Evidence Drawer diagnostic JSON (remove secrets & real connection strings).
+      render: shell
