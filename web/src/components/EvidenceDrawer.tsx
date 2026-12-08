@@ -56,18 +56,12 @@ export function EvidenceDrawer({ turn, sessionId, onClose, onFeedbackSaved }: Pr
 
         {err && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 14 }}>
-            <div
-              className="sql-block"
-              style={{
-                borderLeft: "3px solid var(--accent)",
-                background: "var(--accent-soft)",
-              }}
-            >
+            <div className="status-banner err" style={{ marginBottom: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
                 <AlertTriangle size={14} color="var(--accent)" />
                 <span>{err.summary}</span>
               </div>
-              <div style={{ fontSize: 12, color: "var(--text)", marginTop: 8, lineHeight: 1.55 }}>
+              <div style={{ fontSize: 12.5, color: "var(--text)", marginTop: 8, lineHeight: 1.55 }}>
                 排查建议：{err.hint}
               </div>
             </div>

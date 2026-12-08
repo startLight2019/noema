@@ -177,7 +177,12 @@ function settle(t: TurnItem, failed = false): TurnItem {
 }
 
 export function App() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem("noema_theme");
+    if (saved === "dark") return true;
+    if (saved === "light") return false;
+    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  });
   const [tab, setTab] = useState<"ask" | "board" | "why" | "admin">("ask");
   const [adminSubTab, setAdminSubTab] = useState<
     "studio" | "semantic" | "policies" | "models" | "embed" | "calibration" | "audit" | "harness"
@@ -281,6 +286,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    localStorage.setItem("noema_theme", dark ? "dark" : "light");
   }, [dark]);
 
   useEffect(() => {
@@ -587,10 +593,11 @@ export function App() {
           <button
             type="button"
             className="brand-title"
-            style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
             title="返回问数台首页"
             onClick={handleGoHome}
+            style={{ display: "inline-flex", alignItems: "center", gap: 7 }}
           >
+            <span className="brand-mark" aria-hidden="true">N</span>
             Noema
           </button>
           <span
@@ -629,7 +636,7 @@ export function App() {
             >
               治理台
               {studioBusyLabel && (
-                <span style={{ marginLeft: 4, fontSize: 11, color: "var(--governed)" }}>
+                <span style={{ marginLeft: 4, fontSize: 12, color: "var(--governed)" }}>
                   · {studioBusyLabel}
                 </span>
               )}
@@ -1018,16 +1025,7 @@ export function App() {
               )}
 
               {!turn.loading && turn.source === "error" ? (
-                <div
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: 12,
-                    background: "var(--accent-soft)",
-                    borderLeft: "3px solid var(--accent)",
-                    marginBottom: 8,
-                    fontSize: 13,
-                  }}
-                >
+                <div className="status-banner err" style={{ marginBottom: 8 }}>
                   <div style={{ fontWeight: 600, color: "var(--text)" }}>{turn.summary}</div>
                   {turn.error_detail?.hint && (
                     <div style={{ color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
@@ -1045,7 +1043,7 @@ export function App() {
                   >
                     {turn.error_detail && (
                       <>
-                        <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                        <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                           Trace: {turn.error_detail.trace_id}
                         </span>
                         <button className="icon-btn" onClick={() => setDrawerTurnId(turn.id)}>
@@ -1106,7 +1104,7 @@ export function App() {
                     }}
                   >
                     <span>{item.label}</span>
-                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                    <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                       {item.kind} · {item.key}
                     </span>
                   </button>

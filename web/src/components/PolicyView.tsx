@@ -88,7 +88,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
   const dsName = dataset?.name || "";
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 16 }}>
+    <div className="policy-grid">
       <aside className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header" style={{ marginBottom: 6 }}>
           <strong style={{ fontSize: 14 }}>权限角色列表</strong>
@@ -96,22 +96,18 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
             <Plus size={12} /> 新建
           </button>
         </div>
-        <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 10 }}>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>
           新建或修改的角色会实时同步到顶部「视角」切换器
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {roles.map((r) => (
             <button
               key={r.role_id}
-              className="starter-chip"
-              style={{
-                borderColor: editing?.role_id === r.role_id ? "var(--accent)" : undefined,
-                background: editing?.role_id === r.role_id ? "var(--accent-soft)" : undefined,
-              }}
+              className={`role-list-item ${editing?.role_id === r.role_id ? "active" : ""}`}
               onClick={() => setEditing(r)}
             >
               <div style={{ fontWeight: 600, fontSize: 13 }}>{r.display_name}</div>
-              <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+              <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                 {r.role_id} {activeRole === r.role_id ? "· 当前视角" : ""}
               </div>
             </button>
@@ -145,7 +141,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                   切此视角体验问数
                 </button>
                 {editing.role_id !== "ADMIN" && (
-                  <button className="icon-btn" onClick={() => handleDelete(editing.role_id)}>
+                  <button className="icon-btn danger" onClick={() => handleDelete(editing.role_id)}>
                     <Trash2 size={12} /> 删除
                   </button>
                 )}
@@ -155,46 +151,21 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
               </div>
             </div>
 
-            {notice && (
-              <div
-                className="sql-block"
-                style={{ marginBottom: 12, borderLeft: "3px solid var(--governed)", color: "var(--governed)" }}
-              >
-                {notice}
-              </div>
-            )}
+            {notice && <div className="status-banner ok">{notice}</div>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 10, marginBottom: 14 }}>
-              <label style={{ fontSize: 12 }}>
-                显示名称
+            <div className="studio-dual-grid" style={{ marginBottom: 14 }}>
+              <label className="studio-field">
+                <span>显示名称</span>
                 <input
                   value={editing.display_name}
                   onChange={(e) => setEditing({ ...editing, display_name: e.target.value })}
-                  style={{
-                    width: "100%",
-                    marginTop: 4,
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                  }}
                 />
               </label>
-              <label style={{ fontSize: 12 }}>
-                说明
+              <label className="studio-field">
+                <span>说明</span>
                 <input
                   value={editing.description}
                   onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-                  style={{
-                    width: "100%",
-                    marginTop: 4,
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                  }}
                 />
               </label>
             </div>
@@ -224,8 +195,8 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
             </div>
 
             {editing.allowed_datasets !== null && (
-              <div style={{ marginBottom: 12, fontSize: 12 }}>
-                授权数据集白名单（逗号分隔，留空代表全部禁止）：
+              <label className="studio-field" style={{ marginBottom: 14 }}>
+                <span>授权数据集白名单（逗号分隔，留空代表全部禁止）</span>
                 <input
                   className="mono"
                   value={editing.allowed_datasets.join(",")}
@@ -238,16 +209,38 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                         .filter(Boolean),
                     })
                   }
-                  style={{
-                    width: "100%",
-                    marginTop: 4,
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                  }}
                 />
+              </label>
+            )}
+
+            {dataset && dataset.dimensions.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6 }}>
+                  当前数据集可用物理字段参考（点击复制列名用于编写行权限或脱敏规则）：
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {dataset.dimensions.slice(0, 14).map((d) => (
+                    <button
+                      key={d.name}
+                      type="button"
+                      className="icon-btn"
+                      title={
+                        d.sample_values.length > 0
+                          ? `样本值：${d.sample_values.slice(0, 3).join(" / ")}`
+                          : d.aliases[0] || d.column
+                      }
+                      onClick={() => {
+                        navigator.clipboard?.writeText(d.column).catch(() => {});
+                        notifyToast({ ok: true, text: `已复制物理列名：${d.column}` });
+                      }}
+                    >
+                      <span className="mono">{d.column}</span>
+                      {d.aliases[0] && (
+                        <span style={{ color: "var(--text-muted)" }}>({d.aliases[0]})</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -267,32 +260,34 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                 </button>
               </div>
               {editing.row_policies.length > 0 && (
-                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 11, color: "var(--text-muted)" }}>
+                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 12, color: "var(--text-muted)" }}>
                   <span style={{ width: 140 }}>数据集</span>
                   <span style={{ flex: 1 }}>SQL 行过滤条件（WHERE）</span>
                 </div>
               )}
               {editing.row_policies.map((rp: RowPolicyItem, idx: number) => (
-                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
                   <input
-                    className="mono"
+                    className="field-input mono"
+                    aria-label="行规则数据集"
                     value={rp.dataset}
                     onChange={(e) => {
                       const next = editing.row_policies.slice();
                       next[idx] = { ...rp, dataset: e.target.value };
                       setEditing({ ...editing, row_policies: next });
                     }}
-                    style={{ width: 140, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                    style={{ width: 140, flex: "0 0 140px" }}
                   />
                   <input
-                    className="mono"
+                    className="field-input mono"
+                    aria-label="行规则表达式"
                     value={rp.expression}
                     onChange={(e) => {
                       const next = editing.row_policies.slice();
                       next[idx] = { ...rp, expression: e.target.value };
                       setEditing({ ...editing, row_policies: next });
                     }}
-                    style={{ flex: 1, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                    style={{ flex: 1, minWidth: 180 }}
                   />
                   <button
                     className="icon-btn"
@@ -325,43 +320,47 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                 </button>
               </div>
               {editing.column_masks.length > 0 && (
-                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 11, color: "var(--text-muted)" }}>
+                <div style={{ display: "flex", gap: 8, marginBottom: 4, fontSize: 12, color: "var(--text-muted)" }}>
                   <span style={{ width: 130 }}>数据集</span>
                   <span style={{ flex: 1 }}>物理列名</span>
-                  <span style={{ width: 158 }}>脱敏策略</span>
-                  <span style={{ width: 42 }} />
+                  <span style={{ width: 165 }}>脱敏策略</span>
+                  <span style={{ width: 52 }} />
                 </div>
               )}
               {editing.column_masks.map((cm: ColumnMaskItem, idx: number) => (
-                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+                <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
                   <input
-                    className="mono"
+                    className="field-input mono"
+                    aria-label="脱敏数据集"
                     value={cm.dataset}
                     onChange={(e) => {
                       const next = editing.column_masks.slice();
                       next[idx] = { ...cm, dataset: e.target.value };
                       setEditing({ ...editing, column_masks: next });
                     }}
-                    style={{ width: 130, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                    style={{ width: 130, flex: "0 0 130px" }}
                   />
                   <input
-                    className="mono"
+                    className="field-input mono"
+                    aria-label="脱敏物理列名"
                     value={cm.column}
                     onChange={(e) => {
                       const next = editing.column_masks.slice();
                       next[idx] = { ...cm, column: e.target.value };
                       setEditing({ ...editing, column_masks: next });
                     }}
-                    style={{ flex: 1, padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                    style={{ flex: 1, minWidth: 140 }}
                   />
                   <select
+                    className="field-select"
+                    aria-label="脱敏策略"
                     value={cm.action}
                     onChange={(e) => {
                       const next = editing.column_masks.slice();
                       next[idx] = { ...cm, action: e.target.value as ColumnMaskItem["action"] };
                       setEditing({ ...editing, column_masks: next });
                     }}
-                    style={{ padding: 6, borderRadius: 6, border: "1px solid var(--border)", fontSize: 12 }}
+                    style={{ width: 165, flex: "0 0 165px" }}
                   >
                     <option value="hide">隐藏整列 (hide)</option>
                     <option value="mask_phone">手机号掩码 (mask_phone)</option>

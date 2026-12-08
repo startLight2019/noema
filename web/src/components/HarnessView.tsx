@@ -79,14 +79,7 @@ export function HarnessView() {
           </button>
         </div>
 
-        {notice && (
-          <div
-            className="sql-block"
-            style={{ marginBottom: 12, borderLeft: "3px solid var(--governed)", color: "var(--governed)" }}
-          >
-            {notice}
-          </div>
-        )}
+        {notice && <div className="status-banner ok">{notice}</div>}
 
         {report ? (
           <>
@@ -119,9 +112,8 @@ export function HarnessView() {
                   <div
                     key={cat}
                     style={{
-                      border: "1px solid var(--border)",
-                      borderRadius: 10,
                       padding: "10px 12px",
+                      borderBottom: "1px solid var(--border)",
                       background: "var(--bg)",
                     }}
                   >
@@ -179,21 +171,12 @@ export function HarnessView() {
             暂无符合条件的执行轨迹记录。
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="config-list">
             {traces.slice(0, 12).map((tr) => (
-              <div
-                key={tr.trace_id}
-                className="sql-block"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                }}
-              >
+              <div key={tr.trace_id} className="config-row">
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 12.5 }}>{tr.question}</div>
-                  <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{tr.question}</div>
+                  <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
                     {tr.trace_id} · {tr.model} · {tr.status} · {tr.duration_ms}ms
                   </div>
                 </div>

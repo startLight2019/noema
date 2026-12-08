@@ -256,7 +256,7 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
               <span style={{ color: "var(--text-muted)" }}>分钟</span>
             </label>
             {scheduler?.last_run_at && (
-              <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+              <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                 上次巡检：{scheduler.last_run_at.slice(0, 19).replace("T", " ")}
               </span>
             )}
@@ -269,19 +269,15 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
           </button>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="config-list">
           {rules.map((rule) => (
-            <div
-              key={rule.id}
-              className="sql-block"
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
-            >
+            <div key={rule.id} className="config-row">
               <span>
                 <strong>{rule.name}</strong> · 指标 <code className="mono">{rule.metric}</code> · 阈值 ±
                 {(rule.threshold_pct * 100).toFixed(0)}%
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span className="mono" style={{ color: "var(--text-muted)" }}>
+                <span className="mono" style={{ color: "var(--text-muted)", fontSize: 12 }}>
                   {rule.base_period.start}~{rule.base_period.end} vs {rule.current_period.start}~
                   {rule.current_period.end}
                 </span>
@@ -320,7 +316,7 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                     [{al.severity.toUpperCase()}] {al.rule_name}
                   </strong>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                    <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                       {al.evaluated_at.slice(0, 19).replace("T", " ")}
                     </span>
                     {al.why_report?.all_claims_verified && (

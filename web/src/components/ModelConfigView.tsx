@@ -129,71 +129,40 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
         </div>
 
         <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr 1fr 1.2fr", gap: 8 }}>
+          <div className="model-form-grid">
             <input
               id="llm-name"
               name="llm_name"
+              className="field-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="展示名称（可选）"
-              style={{
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12.5,
-              }}
             />
             <input
               id="llm-base-url"
               name="llm_base_url"
+              className="field-input mono"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder="Base URL（如 https://api.deepseek.com/v1）"
-              className="mono"
-              style={{
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12.5,
-              }}
             />
             <input
               id="llm-model"
               name="llm_model"
+              className="field-input mono"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder="模型名（如 deepseek-chat）"
-              className="mono"
-              style={{
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12.5,
-              }}
             />
             <input
               id="llm-api-key"
               name="llm_api_key"
               type="password"
+              className="field-input mono"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="API Key（本地加密存储）"
               autoComplete="new-password"
-              className="mono"
-              style={{
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12.5,
-              }}
             />
           </div>
 
@@ -249,22 +218,17 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
             暂未配置任何大模型：当前 <code>.env</code> 与本地存储均为空。请在上方表单填写 OpenAI 兼容接口地址、模型名称与 API Key 后保存启用。
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="config-list">
             {configs.map((item) => (
               <div
                 key={item.id}
+                className="config-row"
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  padding: "10px 12px",
-                  borderRadius: 10,
-                  border: item.is_active ? "1px solid var(--governed)" : "1px solid var(--border)",
-                  background: item.is_active ? "var(--surface-subtle)" : "var(--bg)",
+                  background: item.is_active ? "var(--surface-subtle)" : undefined,
+                  paddingInline: 8,
                 }}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span className="mono" style={{ fontWeight: 600, fontSize: 13 }}>
                       {item.model}
@@ -274,23 +238,21 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
                     )}
                     {item.source === "env" ? (
                       <span className="badge governed" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Lock size={10} /> 配置文件 · 优先
+                        <Lock size={11} /> 配置文件 · 优先
                       </span>
                     ) : (
                       <span className="badge exploratory">界面自定义</span>
                     )}
                     {item.overridden_by_env && (
-                      <span className="badge" style={{ background: "rgba(245, 158, 11, 0.14)", color: "#b45309" }}>
-                        已被配置文件同名覆盖
-                      </span>
+                      <span className="badge exploratory">已被配置文件同名覆盖</span>
                     )}
                     {item.is_active && (
                       <span className="badge governed" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <CheckCircle2 size={10} /> 当前活跃
+                        <CheckCircle2 size={11} /> 当前活跃
                       </span>
                     )}
                   </div>
-                  <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {item.base_url}
                   </div>
                 </div>
@@ -308,10 +270,9 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
                   {!item.readonly && (
                     <button
                       type="button"
-                      className="icon-btn"
+                      className="icon-btn danger"
                       aria-label={`删除 ${item.model}`}
                       onClick={() => handleDelete(item)}
-                      style={{ color: "#b91c1c" }}
                     >
                       <Trash2 size={13} /> 删除
                     </button>

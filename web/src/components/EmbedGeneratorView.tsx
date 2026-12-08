@@ -87,7 +87,7 @@ export function EmbedGeneratorView() {
         </button>
       </div>
 
-      <div className="studio-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 14 }}>
+      <div className="studio-form-grid">
         <label className="studio-field">
           <span>嵌入用户标识 (sub)</span>
           <input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="embed_viewer" />
@@ -156,7 +156,7 @@ export function EmbedGeneratorView() {
 
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className="embed-code-box">
+          <div className="embed-code-block">
             <div className="embed-code-head">
               <strong>1. 免登录精简会话直通链接（有效期至 {result.expires_at.slice(0, 19).replace("T", " ")} UTC）</strong>
               <div style={{ display: "flex", gap: 6 }}>
@@ -177,7 +177,7 @@ export function EmbedGeneratorView() {
             <pre className="sql-block mono">{result.embed_url}</pre>
           </div>
 
-          <div className="embed-code-box">
+          <div className="embed-code-block">
             <div className="embed-code-head">
               <strong>2. iframe 嵌入代码</strong>
               <button className="icon-btn" onClick={() => copyText("iframe", result.iframe_html)}>
@@ -187,7 +187,7 @@ export function EmbedGeneratorView() {
             <pre className="sql-block mono">{result.iframe_html}</pre>
           </div>
 
-          <div className="embed-code-box">
+          <div className="embed-code-block">
             <div className="embed-code-head">
               <strong>3. JS Snippet 嵌入（加 data-mode="floating" 可一键变右下角气泡浮窗）</strong>
               <button className="icon-btn" onClick={() => copyText("script", result.script_snippet)}>

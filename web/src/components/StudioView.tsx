@@ -523,7 +523,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             域：{domainName || "自动命名"}
           </span>
           {publishedDomain && onGoAsk && (
-            <button type="button" className="send-btn" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={onGoAsk}>
+            <button type="button" className="send-btn" style={{ padding: "5px 12px", fontSize: 12 }} onClick={onGoAsk}>
               去问数台提问 →
             </button>
           )}
@@ -583,184 +583,140 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
               e.preventDefault();
               handleDiscoverDatabases();
             }}
-            style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}
+            style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "130px 1.2fr 84px 1fr 1fr auto", gap: 8, alignItems: "center" }}>
-              <select
-                id="ds-dialect"
-                name="dialect"
-                value={dbType}
-                onChange={(e) => handleDbTypeChange(e.target.value as "mysql" | "postgres")}
-                aria-label="数据库类型"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              >
-                <option value="mysql">MySQL</option>
-                <option value="postgres">PostgreSQL</option>
-              </select>
-              <input
-                id="ds-host"
-                name="host"
-                value={host}
-                onChange={(e) => {
-                  setHost(e.target.value);
-                  setDiscoveredDatabases([]);
-                }}
-                placeholder="主机地址（如 127.0.0.1）"
-                autoComplete="off"
-                className="mono"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
-              <input
-                id="ds-port"
-                name="port"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder="端口"
-                autoComplete="off"
-                className="mono"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
-              <input
-                id="ds-username"
-                name="username"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  setDiscoveredDatabases([]);
-                }}
-                placeholder="只读用户名"
-                autoComplete="username"
-                className="mono"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
-              <input
-                id="ds-password"
-                name="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="密码（加密存储）"
-                autoComplete="current-password"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
+            <div className="studio-conn-grid">
+              <label className="studio-field">
+                <span>数据库类型</span>
+                <select
+                  id="ds-dialect"
+                  name="dialect"
+                  value={dbType}
+                  onChange={(e) => handleDbTypeChange(e.target.value as "mysql" | "postgres")}
+                >
+                  <option value="mysql">MySQL</option>
+                  <option value="postgres">PostgreSQL</option>
+                </select>
+              </label>
+              <label className="studio-field">
+                <span>主机地址</span>
+                <input
+                  id="ds-host"
+                  name="host"
+                  value={host}
+                  onChange={(e) => {
+                    setHost(e.target.value);
+                    setDiscoveredDatabases([]);
+                  }}
+                  placeholder="如 127.0.0.1"
+                  autoComplete="off"
+                  className="mono"
+                />
+              </label>
+              <label className="studio-field">
+                <span>端口</span>
+                <input
+                  id="ds-port"
+                  name="port"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder="3306"
+                  autoComplete="off"
+                  className="mono"
+                />
+              </label>
+              <label className="studio-field">
+                <span>只读用户名</span>
+                <input
+                  id="ds-username"
+                  name="username"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setDiscoveredDatabases([]);
+                  }}
+                  placeholder="只读账号"
+                  autoComplete="username"
+                  className="mono"
+                />
+              </label>
+              <label className="studio-field">
+                <span>密码</span>
+                <input
+                  id="ds-password"
+                  name="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="本地加密存储"
+                  autoComplete="current-password"
+                />
+              </label>
               <button
                 type="submit"
-                className="send-btn"
+                className="icon-btn"
+                style={{ height: 34 }}
                 disabled={busy !== null}
-                style={{ whiteSpace: "nowrap" }}
               >
                 {busy === "discover" ? "连接中…" : "连接并列出数据库"}
               </button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto auto", gap: 8, alignItems: "center" }}>
-              {discoveredDatabases.length > 0 ? (
-                <select
-                  id="ds-database"
-                  name="database"
-                  value={database}
-                  onChange={(e) => handleDatabasePick(e.target.value)}
-                  aria-label="选择业务数据库"
-                  className="mono"
-                  style={{
-                    padding: "7px 10px",
-                    borderRadius: 8,
-                    border: "1px solid var(--governed)",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                    fontSize: 12,
-                  }}
-                >
-                  {discoveredDatabases.map((dbName) => (
-                    <option key={dbName} value={dbName}>
-                      {dbName}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+            <div className="studio-db-grid">
+              <label className="studio-field">
+                <span>业务数据库名</span>
+                {discoveredDatabases.length > 0 ? (
+                  <select
+                    id="ds-database"
+                    name="database"
+                    value={database}
+                    onChange={(e) => handleDatabasePick(e.target.value)}
+                    className="mono"
+                    style={{ borderColor: "var(--governed)" }}
+                  >
+                    {discoveredDatabases.map((dbName) => (
+                      <option key={dbName} value={dbName}>
+                        {dbName}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="ds-database"
+                    name="database"
+                    value={database}
+                    onChange={(e) => setDatabase(e.target.value)}
+                    placeholder="填写库名或先点右上角连接选库"
+                    autoComplete="off"
+                    className="mono"
+                  />
+                )}
+              </label>
+              <label className="studio-field">
+                <span>连接别名（可选）</span>
                 <input
-                  id="ds-database"
-                  name="database"
-                  value={database}
-                  onChange={(e) => setDatabase(e.target.value)}
-                  placeholder="数据库名（填上方连接信息点「连接并列出数据库」即可下拉选库）"
+                  id="ds-name"
+                  name="ds_name"
+                  value={dsName}
+                  onChange={(e) => setDsName(e.target.value)}
+                  placeholder="默认用库名"
                   autoComplete="off"
-                  className="mono"
-                  style={{
-                    padding: "7px 10px",
-                    borderRadius: 8,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                    fontSize: 12,
-                  }}
                 />
-              )}
-              <input
-                id="ds-name"
-                name="ds_name"
-                value={dsName}
-                onChange={(e) => setDsName(e.target.value)}
-                placeholder="连接别名（可选，默认用库名）"
-                autoComplete="off"
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  fontSize: 12,
-                }}
-              />
+              </label>
               <button
                 type="button"
                 className="icon-btn"
+                style={{ height: 34 }}
                 onClick={handleProbeCustom}
                 disabled={busy !== null}
-                style={{ whiteSpace: "nowrap" }}
               >
                 测试并拉取表
               </button>
               <button
                 type="button"
                 className="send-btn"
+                style={{ height: 34 }}
                 onClick={handleActivate}
                 disabled={!activeConnectionUrl || busy !== null}
-                style={{ whiteSpace: "nowrap" }}
               >
                 保存并设为当前库
               </button>
@@ -771,36 +727,20 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             <input
               id="ds-url-name"
               name="ds_url_name"
+              className="field-input"
               value={dsName}
               onChange={(e) => setDsName(e.target.value)}
               placeholder="名称（可选，如 零售正式库）"
-              style={{
-                flex: "0 0 200px",
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12,
-              }}
+              style={{ flex: "0 0 200px" }}
             />
             <input
               id="ds-url-input"
               name="ds_url"
+              className="field-input mono"
               value={dsUrl}
               onChange={(e) => setDsUrl(e.target.value)}
               placeholder="输入只读连接串，如 mysql+pymysql://user:pass@127.0.0.1:3306/db"
-              className="mono"
-              style={{
-                flex: 1,
-                minWidth: 260,
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--border)",
-                background: "var(--bg)",
-                color: "var(--text)",
-                fontSize: 12,
-              }}
+              style={{ flex: 1, minWidth: 240 }}
             />
             <button type="button" className="icon-btn" onClick={handleProbeCustom} disabled={busy !== null}>
               测试并拉取表
@@ -896,7 +836,6 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             <button
               type="button"
               className="icon-btn"
-              style={{ padding: "3px 8px", fontSize: 11 }}
               onClick={() =>
                 setSelectedTables((prev) => Array.from(new Set([...prev, ...filteredTables.map((t) => t.name)])))
               }
@@ -907,7 +846,6 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             <button
               type="button"
               className="icon-btn"
-              style={{ padding: "3px 8px", fontSize: 11 }}
               onClick={() => setSelectedTables([])}
               disabled={selectedTables.length === 0}
             >
@@ -916,16 +854,8 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 1fr) 1.5fr", gap: 12 }}>
-          <div
-            style={{
-              maxHeight: 240,
-              overflowY: "auto",
-              border: "1px solid var(--border)",
-              borderRadius: 10,
-              padding: 8,
-            }}
-          >
+        <div className="split-pane">
+          <div className="split-pane-left">
             {filteredTables.length === 0 ? (
               <div style={{ fontSize: 12, color: "var(--text-muted)", padding: 8 }}>
                 {tables.length === 0 ? "暂未探测到可用数据表" : "未找到匹配的物理表"}
@@ -946,7 +876,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                       borderRadius: 6,
                       cursor: "pointer",
                       background: previewTable?.name === t.name ? "var(--surface-subtle)" : undefined,
-                      fontSize: 12,
+                      fontSize: 12.5,
                     }}
                   >
                     <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
@@ -960,30 +890,21 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                       />
                       <span className="mono">{t.name}</span>
                     </label>
-                    <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{t.column_count} 列</span>
+                    <span style={{ color: "var(--text-muted)", fontSize: 12 }}>{t.column_count} 列</span>
                   </div>
                 );
               })
             )}
           </div>
 
-          <div
-            style={{
-              maxHeight: 240,
-              overflowY: "auto",
-              border: "1px solid var(--border)",
-              borderRadius: 10,
-              padding: 10,
-              background: "var(--bg)",
-            }}
-          >
+          <div className="split-pane-right">
             {previewTable ? (
               <>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>
                   表结构预览：<span className="mono">{previewTable.name}</span>{" "}
                   <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>{previewTable.comment}</span>
                 </div>
-                <table className="data-table" style={{ fontSize: 11 }}>
+                <table className="data-table" style={{ fontSize: 12 }}>
                   <thead>
                     <tr>
                       <th>列名</th>
@@ -1096,7 +1017,6 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             <button
               type="button"
               className="icon-btn"
-              style={{ padding: "3px 8px", fontSize: 11 }}
               onClick={() => setDomainNameEdited(false)}
             >
               恢复自动命名
@@ -1188,7 +1108,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
           {showDiff && liveYaml !== null && (
             <pre
               className="sql-block mono"
-              style={{ maxHeight: 220, overflowY: "auto", marginBottom: 12, fontSize: 11.5 }}
+              style={{ maxHeight: 220, overflowY: "auto", marginBottom: 12, fontSize: 12 }}
             >
               {(() => {
                 const oldLines = new Set(liveYaml.split("\n"));
@@ -1209,10 +1129,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
           )}
 
           {(draft.sanitized.blocked_patterns.length > 0 || draft.sanitized.warnings.length > 0) && (
-            <div
-              className="sql-block"
-              style={{ marginBottom: 10, borderLeft: "3px solid var(--accent)", background: "var(--accent-soft)" }}
-            >
+            <div className="status-banner err" style={{ marginBottom: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
                 <ShieldAlert size={14} color="var(--accent)" /> 文档安全净化报告
               </div>
@@ -1220,20 +1137,14 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                 <div key={i} style={{ fontSize: 12, marginTop: 4 }}>{w}</div>
               ))}
               {draft.sanitized.blocked_patterns.map((b, i) => (
-                <div key={i} className="mono" style={{ fontSize: 11, color: "var(--accent)", marginTop: 3 }}>
+                <div key={i} className="mono" style={{ fontSize: 12, color: "var(--accent)", marginTop: 3 }}>
                   已拦截：{b}
                 </div>
               ))}
             </div>
           )}
 
-          <div
-            className="sql-block"
-            style={{
-              marginBottom: 12,
-              borderLeft: `3px solid ${draft.audit.passed ? "var(--governed)" : "var(--accent)"}`,
-            }}
-          >
+          <div className={`status-banner ${draft.audit.passed ? "ok" : "err"}`}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
               {draft.audit.passed ? (
                 <CheckCircle2 size={14} color="var(--governed)" />
@@ -1251,7 +1162,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="studio-dual-grid">
             <div>
               <strong style={{ fontSize: 12 }}>语义模型草案 (domain.yaml)</strong>
               <textarea

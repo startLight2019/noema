@@ -155,7 +155,7 @@ export function AuditLogView() {
                         <td>
                           <span
                             className={`badge ${row.level === "WARNING" || row.level === "ERROR" ? "error" : "governed"}`}
-                            style={{ cursor: "default", padding: "2px 7px", fontSize: 11 }}
+                            style={{ cursor: "default", padding: "2px 8px", fontSize: 12 }}
                           >
                             {row.level}
                           </span>
@@ -253,7 +253,7 @@ export function AuditLogView() {
                               ? "exploratory"
                               : "error"
                         }`}
-                        style={{ cursor: "default", padding: "2px 7px", fontSize: 11 }}
+                        style={{ cursor: "default", padding: "2px 8px", fontSize: 12 }}
                       >
                         {row.status}
                       </span>
