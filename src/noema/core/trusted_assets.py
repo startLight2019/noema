@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-import math
-import re
-from collections import Counter
-
 from pydantic import Field
 
 from noema.core.models import FrozenModel, QueryContract
-
-_ASCII_WORD_RE = re.compile(r"[a-z0-9_]+")
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
+from noema.core.retrieval import TextRetriever, _cosine, _tokenize
 
 
 class TrustedAsset(FrozenModel):
@@ -32,42 +26,19 @@ class GoldenExample(FrozenModel):
     note: str = ""
 
 
-def _tokenize(text: str) -> Counter[str]:
-    lowered = text.lower().strip()
-    tokens: list[str] = _ASCII_WORD_RE.findall(lowered)
-    for seg in _CJK_RE.findall(lowered):
-        if len(seg) == 1:
-            tokens.append(seg)
-        else:
-            tokens.extend(seg[i : i + 2] for i in range(len(seg) - 1))
-    return Counter(tokens)
-
-
-def _cosine(a: Counter[str], b: Counter[str]) -> float:
-    if not a or not b:
-        return 0.0
-    common = set(a) & set(b)
-    if not common:
-        return 0.0
-    dot = sum(a[k] * b[k] for k in common)
-    norm_a = math.sqrt(sum(v * v for v in a.values()))
-    norm_b = math.sqrt(sum(v * v for v in b.values()))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return dot / (norm_a * norm_b)
-
-
 class InMemoryKnowledgeStore:
-    """Lightweight deterministic matcher for TrustedAssets and GoldenExamples."""
+    """Lightweight matcher for TrustedAssets and GoldenExamples with optional retriever."""
 
     def __init__(
         self,
         *,
         trusted_assets: list[TrustedAsset] | tuple[TrustedAsset, ...] = (),
         golden_examples: list[GoldenExample] | tuple[GoldenExample, ...] = (),
+        retriever: TextRetriever | None = None,
     ) -> None:
         self.trusted_assets = tuple(trusted_assets)
         self.golden_examples = tuple(golden_examples)
+        self.retriever = retriever
 
     def match_trusted_asset(
         self,
@@ -77,14 +48,29 @@ class InMemoryKnowledgeStore:
     ) -> TrustedAsset | None:
         """Return the highest-scoring TrustedAsset if similarity meets threshold."""
         normalized = question.strip().lower()
-        q_vec = _tokenize(question)
-        best_asset: TrustedAsset | None = None
-        best_score = 0.0
-
         for asset in self.trusted_assets:
             for phrase in asset.trigger_phrases:
                 if phrase.strip().lower() == normalized:
                     return asset
+
+        if self.retriever is not None and self.trusted_assets:
+            corpus: list[tuple[str, str]] = []
+            lookup: dict[str, TrustedAsset] = {}
+            for a_idx, asset in enumerate(self.trusted_assets):
+                for p_idx, phrase in enumerate(asset.trigger_phrases):
+                    key = f"{a_idx}:{p_idx}"
+                    corpus.append((key, phrase))
+                    lookup[key] = asset
+            hits = self.retriever.rank(question, corpus, top_k=1)
+            if hits and hits[0].score >= threshold:
+                return lookup.get(hits[0].item_id)
+            return None
+
+        q_vec = _tokenize(question)
+        best_asset: TrustedAsset | None = None
+        best_score = 0.0
+        for asset in self.trusted_assets:
+            for phrase in asset.trigger_phrases:
                 score = _cosine(q_vec, _tokenize(phrase))
                 if score > best_score:
                     best_score = score
@@ -93,9 +79,14 @@ class InMemoryKnowledgeStore:
         return best_asset if best_score >= threshold else None
 
     def retrieve_examples(self, question: str, *, top_k: int = 3) -> list[GoldenExample]:
-        """Return up to top_k most relevant GoldenExamples sorted by cosine similarity."""
+        """Return up to top_k most relevant GoldenExamples sorted by similarity."""
         if not self.golden_examples or top_k <= 0:
             return []
+        if self.retriever is not None:
+            corpus = [(str(idx), ex.question) for idx, ex in enumerate(self.golden_examples)]
+            hits = self.retriever.rank(question, corpus, top_k=top_k)
+            return [self.golden_examples[int(h.item_id)] for h in hits if h.score > 0.0]
+
         q_vec = _tokenize(question)
         scored = [
             (_cosine(q_vec, _tokenize(ex.question)), idx, ex)

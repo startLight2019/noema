@@ -261,7 +261,9 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         if payload.glossary_md.strip():
             safe_md = sanitize_uploaded_markdown(payload.glossary_md, filename="published_glossary.md").cleaned_text
             holder.store.save_glossary(next_domain.domain, safe_md)
-            holder.doc_index = MarkdownDocIndex.from_texts([("published_glossary.md", safe_md)])
+            holder.doc_index = MarkdownDocIndex.from_texts(
+                [("published_glossary.md", safe_md)], retriever=holder.doc_index.retriever
+            )
 
         knowledge = build_default_knowledge(next_domain)
         promoted = holder.store.list_promoted_examples()
@@ -270,6 +272,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         holder.orchestrator.knowledge = InMemoryKnowledgeStore(
             trusted_assets=knowledge.trusted_assets,
             golden_examples=(*knowledge.golden_examples, *matching),
+            retriever=holder.orchestrator.knowledge.retriever,
         )
         for role in build_default_roles(next_domain):
             if role.role_id != "ADMIN":

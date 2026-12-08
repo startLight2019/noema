@@ -63,6 +63,13 @@ from noema.core.relation_discovery import (
     apply_confirmed_relations,
     discover_candidate_relations,
 )
+from noema.core.retrieval import (
+    EmbeddingRetriever,
+    LexicalCosineRetriever,
+    RetrievalHit,
+    TextRetriever,
+    select_relevant_datasets,
+)
 from noema.core.semantic import dump_semantic_domain, load_semantic_domain
 from noema.core.state import (
     ClarificationOption,
@@ -105,10 +112,12 @@ __all__ = [
     "DocSearchResult",
     "DraftAuditIssue",
     "DraftAuditReport",
+    "EmbeddingRetriever",
     "FilterClause",
     "ForeignKeySchema",
     "GoldenExample",
     "InMemoryKnowledgeStore",
+    "LexicalCosineRetriever",
     "MarkdownDocIndex",
     "MetricDef",
     "NoemaError",
@@ -122,12 +131,14 @@ __all__ = [
     "RankedShareRow",
     "ReadOnlyExecutor",
     "RelationDef",
+    "RetrievalHit",
     "RowPolicy",
     "SanitizedDocResult",
     "SemanticDataset",
     "SemanticDomain",
     "SessionQueryState",
     "TableSchema",
+    "TextRetriever",
     "TimeRange",
     "TrustedAsset",
     "UnsafeSqlError",
@@ -158,6 +169,7 @@ __all__ = [
     "normalize_domain_slug",
     "profile_to_semantic_domain",
     "sanitize_uploaded_markdown",
+    "select_relevant_datasets",
     "validate_semantic_draft",
     "verify_analysis_claims",
 ]

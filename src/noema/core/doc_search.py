@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import Field
 
 from noema.core.models import FrozenModel
-from noema.core.trusted_assets import _cosine, _tokenize
+from noema.core.retrieval import TextRetriever, _cosine, _tokenize
 
 
 class DocChunk(FrozenModel):
@@ -50,30 +50,54 @@ def _split_markdown(text: str, source: str) -> list[DocChunk]:
 class MarkdownDocIndex:
     """In-memory semantic/keyword index over business glossary and policy Markdown files."""
 
-    def __init__(self, chunks: list[DocChunk] | tuple[DocChunk, ...] = ()) -> None:
+    def __init__(
+        self,
+        chunks: list[DocChunk] | tuple[DocChunk, ...] = (),
+        *,
+        retriever: TextRetriever | None = None,
+    ) -> None:
         self.chunks = tuple(chunks)
+        self.retriever = retriever
 
     @classmethod
-    def from_files(cls, paths: list[Path] | tuple[Path, ...]) -> MarkdownDocIndex:
+    def from_files(
+        cls,
+        paths: list[Path] | tuple[Path, ...],
+        *,
+        retriever: TextRetriever | None = None,
+    ) -> MarkdownDocIndex:
         chunks: list[DocChunk] = []
         for path in paths:
             if path.exists() and path.is_file():
                 chunks.extend(_split_markdown(path.read_text(encoding="utf-8"), path.name))
-        return cls(chunks=chunks)
+        return cls(chunks=chunks, retriever=retriever)
 
     @classmethod
-    def from_texts(cls, items: list[tuple[str, str]]) -> MarkdownDocIndex:
+    def from_texts(
+        cls,
+        items: list[tuple[str, str]],
+        *,
+        retriever: TextRetriever | None = None,
+    ) -> MarkdownDocIndex:
         """Build an index directly from in-memory (source_name, markdown_text) pairs."""
         chunks: list[DocChunk] = []
         for source, text in items:
             if text.strip():
                 chunks.extend(_split_markdown(text, source))
-        return cls(chunks=chunks)
+        return cls(chunks=chunks, retriever=retriever)
 
     def search(self, query: str, *, top_k: int = 2) -> list[DocSearchResult]:
         """Return top_k matching Markdown sections sorted by relevance."""
         if not self.chunks or not query.strip() or top_k <= 0:
             return []
+        if self.retriever is not None:
+            corpus = [(str(idx), f"{c.heading} {c.content}") for idx, c in enumerate(self.chunks)]
+            hits = self.retriever.rank(query, corpus, top_k=top_k)
+            return [
+                DocSearchResult(chunk=self.chunks[int(h.item_id)], score=round(h.score, 4))
+                for h in hits
+                if h.score > 0.0
+            ]
         q_vec = _tokenize(query)
         scored: list[tuple[float, int, DocChunk]] = []
         for idx, chunk in enumerate(self.chunks):

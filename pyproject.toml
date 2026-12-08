@@ -19,6 +19,13 @@ dependencies = [
   "mcp>=1.6",
 ]
 
+[project.entry-points."noema.auth_providers"]
+oidc = "noema.adapters.auth_oidc:build_oidc_auth_provider"
+
+[project.entry-points."noema.retrievers"]
+lexical = "noema.adapters.vector_retriever:build_lexical_retriever"
+openai_embedding = "noema.adapters.vector_retriever:build_openai_embedding_retriever"
+
 [dependency-groups]
 dev = [
   "pytest>=8.3",

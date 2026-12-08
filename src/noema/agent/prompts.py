@@ -6,6 +6,7 @@ import json
 from datetime import date
 
 from noema.core.models import SemanticDomain
+from noema.core.retrieval import select_relevant_datasets
 from noema.core.state import SessionQueryState
 from noema.core.trusted_assets import InMemoryKnowledgeStore
 
@@ -83,10 +84,14 @@ def build_planner_prompts(
         {"question": ex.question, "contract": ex.contract.model_dump(mode="json")}
         for ex in knowledge.retrieve_examples(question, top_k=3)
     ]
+    keep = (state.last_contract.dataset,) if state.last_contract else ()
+    scoped_domain = select_relevant_datasets(
+        question, domain, knowledge.retriever, keep_datasets=keep
+    )
     user_payload = {
         "question": question,
         "current_date": date.today().isoformat(),
-        "domain": domain.model_dump(mode="json"),
+        "domain": scoped_domain.model_dump(mode="json"),
         "session_state": state.model_dump(mode="json"),
         "golden_examples": examples,
         "previous_error": error_feedback,

@@ -19,10 +19,10 @@
 | 智能追问建议 ⭐ | WrenAI 每答必生成 3 个相关问题，对话体验标配 | ✅ `TurnResult.suggested_questions` + result_snapshot/suggestions 事件 + 前端 chips |
 | 图表意图推荐与图型扩充 ⭐ | 现仅「单指标+维度→饼，其余→柱/线」；行业按问题意图选图 | ✅ `ChartView.recommendChartMode`：时间列/趋势词→折线、占比词或≤6类→饼图、漏斗/转化词→漏斗图、排名词+多行→条形图；地图图型待后续 |
 | 嵌入分发能力 | SQLBot 靠「嵌入一切」（iframe/n8n/Dify）铺量决定生态位 | ✅ 受限 Embed JWT（禁探索 SQL/收敛数据集/Origin 校验）+ `routes_embed.py`（`/api/v1/embed/tokens`、`/embed.js`）+ `/embed` 精简会话页与治理台生成器 |
-| 可选向量检索后端 | Spider 2.0 头号错误是 schema linking（27.6%）；单域 10 表够用、百表吃力 | 挂 `entry_points` 的可选 embedding 检索器，保持「默认零依赖、规模可外挂」 |
+| 可选向量检索后端 | Spider 2.0 头号错误是 schema linking（27.6%）；单域 10 表够用、百表吃力 | ✅ `core/retrieval.py`（`TextRetriever`/`EmbeddingRetriever`/百表 `select_relevant_datasets`）+ `adapters/vector_retriever.py`（`noema.retrievers` `entry_points`：默认零依赖词法，按需挂 `openai_embedding`） |
 | 数据就绪时间透出 | 竞品普遍显示「数据更新至 X 时 X 分」，可控性卖点一部分 | ✅ `GET /api/v1/datasource/freshness`：经合规网关探测各数据集物理 MAX(time)（TTL 300s 缓存，逻辑时间字段→物理列映射），`tests/test_observability_freshness.py` |
 | PG 持久化后端（AuditSink / SessionStore 优先） | 审计与会话丢不起；SQLite 无法多副本部署与备份 | 复用 SQLAlchemy，先做 audit + session 两个 store 的 PG 实现，其余 store 保持 SQLite |
-| OIDC / OAuth2 登录集成 | `AuthProvider` 扩展点已留，企业客户第一诉求是接 SSO；同时补 JWT refresh + 密钥轮换 | 新增 `adapters/auth_oidc.py`，复用 discover_plugins 注册 |
+| OIDC / OAuth2 登录集成 | `AuthProvider` 扩展点已留，企业客户第一诉求是接 SSO；同时补 JWT refresh + 密钥轮换 | ✅ `adapters/auth_oidc.py`（`noema.auth_providers` `entry_points`、JWKS 缓存/轮换、角色映射）+ `auth_jwt.py`（`fallback_secrets` 密钥轮换、`/api/v1/auth/refresh`） |
 | 可观测性 | 生产排障无据可查：缺 metrics / traces / 审计外发 | ✅ Prometheus `/metrics`（零依赖自研：请求数、耗时累计、限流拒绝数），AuditSink HTTP/SIEM 转发与 LLM token 计量待后续 |
 | 多租户（workspace）schema 预研 | M5 目标，需提前确认是否会推翻 session/board 表结构 | ✅ 预研定稿见 [MULTI_TENANT_RFC.md](MULTI_TENANT_RFC.md)：13 张表逐一评估、平滑加列方案与安全边界 |
 | 沙箱部署手册 | 生产强制 Docker 无网只读容器，但缺准备步骤文档 | ✅ 见 [DEPLOY.md](DEPLOY.md)：沙箱镜像构建、隔离红线冒烟、Docker Compose、`/metrics` 反代隔离基线 |

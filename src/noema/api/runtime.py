@@ -60,6 +60,7 @@ class RuntimeHolder:
         updated = InMemoryKnowledgeStore(
             trusted_assets=current.trusted_assets,
             golden_examples=(*current.golden_examples, example),
+            retriever=current.retriever,
         )
         self.orchestrator.knowledge = updated
 

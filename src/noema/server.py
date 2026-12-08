@@ -26,6 +26,7 @@ from noema.adapters.storage import (
 )
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.llm_store import SqliteLlmStore
+from noema.adapters.vector_retriever import build_runtime_retriever
 from noema.agent import (
     LlmClient,
     NoemaOrchestrator,
@@ -216,16 +217,17 @@ def build_runtime_app(
         if override_yaml:
             domain = SemanticDomain.model_validate(yaml.safe_load(override_yaml))
 
+    retriever = build_runtime_retriever()
     knowledge = build_default_knowledge(domain)
     promoted = store.list_promoted_examples()
-    if promoted:
-        ds_names = set(domain.dataset_map().keys())
-        matching = tuple(ex for ex in promoted if ex.contract.dataset in ds_names)
-        if matching:
-            knowledge = InMemoryKnowledgeStore(
-                trusted_assets=knowledge.trusted_assets,
-                golden_examples=(*knowledge.golden_examples, *matching),
-            )
+    ds_names = set(domain.dataset_map().keys())
+    matching = tuple(ex for ex in promoted if ex.contract.dataset in ds_names)
+    if matching or retriever is not None:
+        knowledge = InMemoryKnowledgeStore(
+            trusted_assets=knowledge.trusted_assets,
+            golden_examples=(*knowledge.golden_examples, *matching),
+            retriever=retriever,
+        )
 
     llm_store = SqliteLlmStore(str(active_dir / "noema_llms.db"))
     llm_client, llm_mode, available_models, active_model, env_llm_configs = _select_llm(llm_store)
@@ -235,9 +237,13 @@ def build_runtime_app(
     trace_recorder = TraceRecorder(active_dir / "noema_traces.jsonl")
     override_glossary = store.load_glossary(domain.domain)
     if override_glossary:
-        doc_index = MarkdownDocIndex.from_texts([("published_glossary.md", override_glossary)])
+        doc_index = MarkdownDocIndex.from_texts(
+            [("published_glossary.md", override_glossary)], retriever=retriever
+        )
     else:
-        doc_index = MarkdownDocIndex.from_files(resolve_glossary_files(domain_path, _DEMO_GLOSSARY))
+        doc_index = MarkdownDocIndex.from_files(
+            resolve_glossary_files(domain_path, _DEMO_GLOSSARY), retriever=retriever
+        )
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
     role_store = SqliteRoleAuthStore(str(active_dir / "noema_roles.db"), domain=domain)
     session_store = SqliteSessionStore(str(active_dir / "noema_sessions.db"))
