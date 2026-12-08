@@ -254,6 +254,14 @@ def test_mcp_server_registers_and_runs_tools() -> None:
         return names, text
 
     tool_names, explain_text = asyncio.run(_exercise())
-    assert tool_names == ["ask_data", "explain_contract", "list_metrics"]
+    assert tool_names == [
+        "ask_data",
+        "explain_contract",
+        "get_data_freshness",
+        "investigate_why",
+        "list_metrics",
+        "run_contract",
+        "search_glossary",
+    ]
     parsed = json.loads(explain_text)
     assert "region_name = '华东'" in parsed["sql"]

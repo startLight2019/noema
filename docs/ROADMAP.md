@@ -38,6 +38,17 @@
 | HTTPS / CORS 部署基线 | 反向代理配置样例（Nginx/Caddy） |
 | 评测趋势看板 | golden set + L2 结果按时间序列存档，防回退 |
 
+## AgentScope 2.0 增量赋能路径（借力不重构）
+
+> 架构原则：**绝不把重型 Agent 框架耦合进 `src/noema/core/`**，通过标准协议（MCP / A2A）与 `entry_points` 插件边界按需借力。
+
+| 路径 | 状态 | 能力定位与接口边界 |
+| --- | --- | --- |
+| 1. MCP 能力外放（治理问数作为工具底座） | ✅ | `src/noema/mcp/server.py` + `python -m noema.mcp`（支持 `stdio` / `streamable-http` / `sse`）+ `noema-mcp` CLI：暴露 `list_metrics`、`ask_data`、`run_contract`、`explain_contract`、`investigate_why`、`search_glossary`、`get_data_freshness` 与 `noema://domain/*` Resources，直接挂载至 AgentScope 2.0 `Toolkit.register_mcp_client`（`StdIOStatefulClient` / `HttpStatelessClient`），每次调用强过 `sqlglot` AST 行列权限与 `AuditSink` |
+| 2. 多智能体协同外接（上层研究编排 + Noema 事实底线） | 规划 | 由外部 AgentScope `ReActAgent` / `MsgHub` / `Pipeline` 编排周报撰稿、跨源调研与多角色审校，通过 MCP 或 A2A（`/.well-known/agent.json` + `/a2a/tasks/send`）调用 Noema 获取带 `snapshot_hash` 与 `all_claims_verified` 的可复算事实底座 |
+| 3. 长期记忆与向量检索外挂（`noema.retrievers` 插件反哺） | 规划 | 基于 `TextRetriever` 与 `noema.retrievers` `entry_points`，将 AgentScope 生态的 Embedding / VectorStore / Long-Term Memory（用户偏好口径与历史纠偏）以独立插件接入 Noema 黄金示例 RAG、口径检索与百表 Schema Linking，主仓保持零额外必装重型依赖 |
+| 4. 可观测性与批量评测协同（Studio / OpenTelemetry Trace & Eval） | 规划 | 将 `TraceRecorder`、`AuditSink` 与 `eval/harness.py` 通过可选插件/OTel exporter 接入 AgentScope Studio 与统一评测看板，打通跨 Agent 调用链 Trace 与 Token 归因，不改变确定性内核 |
+
 ## P3 — 远期方向（有明确依据，暂不动手）
 
 | 项 | 依据 | 风险提示 |

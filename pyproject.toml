@@ -19,6 +19,9 @@ dependencies = [
   "mcp>=1.6",
 ]
 
+[project.scripts]
+noema-mcp = "noema.mcp.__main__:main"
+
 [project.entry-points."noema.auth_providers"]
 oidc = "noema.adapters.auth_oidc:build_oidc_auth_provider"
 
