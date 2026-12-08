@@ -24,8 +24,8 @@
 | PG 持久化后端（AuditSink / SessionStore 优先） | 审计与会话丢不起；SQLite 无法多副本部署与备份 | 复用 SQLAlchemy，先做 audit + session 两个 store 的 PG 实现，其余 store 保持 SQLite |
 | OIDC / OAuth2 登录集成 | `AuthProvider` 扩展点已留，企业客户第一诉求是接 SSO；同时补 JWT refresh + 密钥轮换 | 新增 `adapters/auth_oidc.py`，复用 discover_plugins 注册 |
 | 可观测性 | 生产排障无据可查：缺 metrics / traces / 审计外发 | ✅ Prometheus `/metrics`（零依赖自研：请求数、耗时累计、限流拒绝数），AuditSink HTTP/SIEM 转发与 LLM token 计量待后续 |
-| 多租户（workspace）schema 预研 | M5 目标，需提前确认是否会推翻 session/board 表结构 | 设计评审先行，不动代码 |
-| 沙箱部署手册 | 生产强制 Docker 无网只读容器，但缺准备步骤文档 | 并入 `docs/DEPLOY.md` |
+| 多租户（workspace）schema 预研 | M5 目标，需提前确认是否会推翻 session/board 表结构 | ✅ 预研定稿见 [MULTI_TENANT_RFC.md](MULTI_TENANT_RFC.md)：13 张表逐一评估、平滑加列方案与安全边界 |
+| 沙箱部署手册 | 生产强制 Docker 无网只读容器，但缺准备步骤文档 | ✅ 见 [DEPLOY.md](DEPLOY.md)：沙箱镜像构建、隔离红线冒烟、Docker Compose、`/metrics` 反代隔离基线 |
 
 ## P2 — 开源增长与信任
 
