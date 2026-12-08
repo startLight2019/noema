@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { AlertTriangle, CheckCircle2, Database, FileUp, Rocket, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Database,
+  FileUp,
+  Rocket,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import {
   activateStudioDatasource,
   deleteStudioDatasource,
@@ -13,6 +24,7 @@ import {
   publishModelingDraft,
   type DiscoveredRelationItem,
 } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { RelationGraphPanel } from "./RelationGraphPanel";
 import { notifyToast } from "./ToastHost";
 import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from "../types";
@@ -111,6 +123,9 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
   const [publishedDomain, setPublishedDomain] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [relationBusy, setRelationBusy] = useState(false);
+  const [pendingDeleteProfile, setPendingDeleteProfile] = useState<DatasourceProfileItem | null>(null);
+  const [forcePublish, setForcePublish] = useState(false);
+  const [step1Collapsed, setStep1Collapsed] = useState(false);
 
   const step1Ref = useRef<HTMLElement>(null);
   const step2Ref = useRef<HTMLElement>(null);
@@ -422,6 +437,10 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
         confirmed_relations: confirmedRelations,
       });
       setDraft(res);
+      setForcePublish(false);
+      if (selectedTables.length > 0) {
+        setStep1Collapsed(true);
+      }
       setYamlText(res.yaml_text);
       setGlossaryMd(res.glossary_md);
       if (res.domain && !domainNameEdited) {
@@ -523,7 +542,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             域：{domainName || "自动命名"}
           </span>
           {publishedDomain && onGoAsk && (
-            <button type="button" className="send-btn" style={{ padding: "5px 12px", fontSize: 12 }} onClick={onGoAsk}>
+            <button type="button" className="icon-btn" style={{ padding: "5px 12px", fontSize: 12 }} onClick={onGoAsk}>
               去问数台提问 →
             </button>
           )}
@@ -533,7 +552,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
       <section ref={step1Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">1. 数据源自定义接入与物理选表</div>
+            <h2 className="turn-question">1. 数据源自定义接入与物理选表</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               当前活跃：<span className="mono">{activeLabel || "加载中…"}</span>（{dialect || "-"}）。支持按表单填写 MySQL / PostgreSQL 信息或切换连接串探测表结构并热切换。
             </div>
@@ -554,28 +573,51 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
               </div>
             )}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-            <button
-              type="button"
-              className="icon-btn"
-              style={connMode === "form" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
-              onClick={() => setConnMode("form")}
-            >
-              表单配置（推荐）
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              style={connMode === "url" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
-              onClick={() => setConnMode("url")}
-            >
-              连接串模式
-            </button>
-            <button type="button" className="icon-btn" onClick={() => probe("", false)} disabled={busy !== null}>
-              <Database size={13} /> {busy === "probe" ? "探测中…" : "刷新当前库表"}
-            </button>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0, flexWrap: "wrap" }}>
+            {!step1Collapsed && (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={connMode === "form" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+                  onClick={() => setConnMode("form")}
+                >
+                  表单配置（推荐）
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={connMode === "url" ? { borderColor: "var(--governed)", color: "var(--governed)" } : undefined}
+                  onClick={() => setConnMode("url")}
+                >
+                  连接串模式
+                </button>
+                <button type="button" className="icon-btn" onClick={() => probe("", false)} disabled={busy !== null}>
+                  <Database size={13} /> {busy === "probe" ? "探测中…" : "刷新当前库表"}
+                </button>
+              </>
+            )}
+            {(step1Done || step2Done) && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setStep1Collapsed((v) => !v)}
+              >
+                {step1Collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                {step1Collapsed ? `展开选表（已选 ${selectedTables.length} 张）` : "收起选表面板"}
+              </button>
+            )}
           </div>
         </div>
+
+        {step1Collapsed ? (
+          <div className="status-banner ok" style={{ marginBottom: 0 }}>
+            当前数据源 <span className="mono">{previewLabel || activeLabel || "-"}</span> · 已勾选{" "}
+            <strong className="mono">{selectedTables.length}</strong> 张物理表（{selectedTables.slice(0, 4).join("、")}
+            {selectedTables.length > 4 ? ` 等 ${selectedTables.length} 张` : ""}），可点击右上角展开调整。
+          </div>
+        ) : (
+          <>
 
         {connMode === "form" ? (
           <form
@@ -786,7 +828,8 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                 <button
                   type="button"
                   title="删除数据源配置"
-                  onClick={() => handleDeleteSaved(p.id)}
+                  aria-label={`删除数据源 ${p.name}`}
+                  onClick={() => setPendingDeleteProfile(p)}
                   style={{
                     border: "none",
                     background: "transparent",
@@ -928,6 +971,8 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
             )}
           </div>
         </div>
+          </>
+        )}
       </section>
 
       <RelationGraphPanel
@@ -950,7 +995,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
       <section ref={step2Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">2. 上传非规范业务说明 → 安全净化与 AI 自动建模</div>
+            <h2 className="turn-question">2. 上传非规范业务说明 → 安全净化与 AI 自动建模</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               支持上传零散 Markdown/文本口径说明，系统会自动剥离 HTML/脚本、拦截提示词注入后再结合真实表字段生成标准化草案。
             </div>
@@ -1051,7 +1096,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
         <section ref={step3Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
           <div className="turn-header">
             <div>
-              <div className="turn-question">3. 净化审计、门禁校验与一键热发布</div>
+              <h2 className="turn-question">3. 净化审计、门禁校验与一键热发布</h2>
               <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
                 发布前可手工微调下方 YAML 与标准化业务词典；<code className="mono">sqlglot</code> 将拦截不存在的物理列。
               </div>
@@ -1060,7 +1105,11 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
               <button className="icon-btn" onClick={handleToggleDiff}>
                 {showDiff ? "隐藏变更对比" : "与当前线上 YAML 对比"}
               </button>
-              <button className="send-btn" onClick={handlePublish} disabled={busy !== null}>
+              <button
+                className="send-btn"
+                onClick={handlePublish}
+                disabled={busy !== null || (!draft.audit.passed && !forcePublish)}
+              >
                 <Rocket size={13} style={{ marginRight: 5, verticalAlign: "-2px" }} />
                 {busy === "publish" ? "发布中…" : "校验并热发布"}
               </button>
@@ -1160,6 +1209,26 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                 [{iss.severity}] <span className="mono">{iss.target}</span>：{iss.message}
               </div>
             ))}
+            {!draft.audit.passed && (
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 8,
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={forcePublish}
+                  onChange={(e) => setForcePublish(e.target.checked)}
+                />
+                我已知晓门禁告警，仍强制发布
+              </label>
+            )}
           </div>
 
           <div className="studio-dual-grid">
@@ -1186,6 +1255,19 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
           </div>
         </section>
       )}
+      <ConfirmDialog
+        open={pendingDeleteProfile !== null}
+        title="确认删除数据源配置"
+        description={`确定移除已保存的数据源「${pendingDeleteProfile?.name || ""}（${pendingDeleteProfile?.dialect || ""}）」？这不会影响远端数据库本身，但需重新录入连接信息方可探测。`}
+        confirmLabel="删除数据源"
+        danger
+        onConfirm={() => {
+          const targetId = pendingDeleteProfile!.id;
+          setPendingDeleteProfile(null);
+          handleDeleteSaved(targetId);
+        }}
+        onCancel={() => setPendingDeleteProfile(null)}
+      />
     </div>
   );
 }

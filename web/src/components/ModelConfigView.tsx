@@ -7,6 +7,7 @@ import {
   switchActiveModel,
   type LlmConfigItem,
 } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { notifyToast } from "./ToastHost";
 
 interface Props {
@@ -26,6 +27,7 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
   const [apiKey, setApiKey] = useState("");
   const [testConnection, setTestConnection] = useState(true);
   const [activateOnSave, setActivateOnSave] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<LlmConfigItem | null>(null);
 
   const loadConfigs = async () => {
     setLoading(true);
@@ -116,9 +118,9 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <h2 className="turn-question" style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Cpu size={16} /> 大模型接入与优先级管理（OpenAI 兼容）
-            </div>
+            </h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               配置文件（<code>.env</code>）中的模型优先级最高且不可在此删除；你可以在下方追加自定义 OpenAI 兼容模型，API Key 将加密保存在本地数据库。
             </div>
@@ -195,7 +197,7 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
 
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
-          <div className="turn-question">已配置的模型清单（{configs.length}）</div>
+          <h2 className="turn-question">已配置的模型清单（{configs.length}）</h2>
           <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
             支持同时保留配置文件模型与前端追加模型，并在顶栏随时热切换
           </span>
@@ -272,7 +274,7 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
                       type="button"
                       className="icon-btn danger"
                       aria-label={`删除 ${item.model}`}
-                      onClick={() => handleDelete(item)}
+                      onClick={() => setPendingDelete(item)}
                     >
                       <Trash2 size={13} /> 删除
                     </button>
@@ -283,6 +285,19 @@ export function ModelConfigView({ onModelsUpdated }: Props) {
           </div>
         )}
       </section>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="确认删除模型配置"
+        description={`确定移除自定义模型「${pendingDelete?.model || ""}」？若删除后无其他可用模型，系统将自动回退为演示规划器。`}
+        confirmLabel="删除模型"
+        danger
+        onConfirm={() => {
+          const target = pendingDelete!;
+          setPendingDelete(null);
+          handleDelete(target);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

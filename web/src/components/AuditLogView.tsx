@@ -66,9 +66,9 @@ export function AuditLogView() {
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">
+            <h2 className="turn-question">
               {subView === "audit" ? "企业级查询与导出合规审计台" : "系统实时运行日志（服务 / 问数 / HTTP）"}
-            </div>
+            </h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               {subView === "audit"
                 ? "全量记录每次自然语言问数、交互胶囊重算、沙箱分析与 Excel 导出操作的用户角色、命中行策略与数据快照指纹。"

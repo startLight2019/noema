@@ -9,6 +9,7 @@ import {
   rollbackSemanticVersion,
   saveSemanticYaml,
 } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { notifyToast } from "./ToastHost";
 import type { FeedbackItem, SemanticVersionItem } from "../types";
 
@@ -17,6 +18,7 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
   const [versions, setVersions] = useState<SemanticVersionItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
+  const [pendingRollbackId, setPendingRollbackId] = useState<number | null>(null);
 
   const loadAll = () => {
     fetchSemanticYaml()
@@ -74,7 +76,7 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
     <div className="turn-card">
       <div className="turn-header">
         <div>
-          <div className="turn-question">双向语义模型编辑（YAML ↔ 运行时）</div>
+          <h2 className="turn-question">双向语义模型编辑（YAML ↔ 运行时）</h2>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
             提交后经 Pydantic 与唯一性门禁实时校验并持久化，同时可直接导回 Git 仓。
           </div>
@@ -126,7 +128,7 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
                     {v.created_at.slice(0, 19).replace("T", " ")}
                   </span>
                 </span>
-                <button className="icon-btn" onClick={() => handleRollback(v.id)}>
+                <button className="icon-btn" onClick={() => setPendingRollbackId(v.id)}>
                   <RotateCcw size={12} /> 回滚此版本
                 </button>
               </div>
@@ -134,6 +136,19 @@ export function SemanticEditorView({ onDomainUpdated }: { onDomainUpdated: () =>
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={pendingRollbackId !== null}
+        title={`确认回滚至语义版本 #${pendingRollbackId ?? ""}`}
+        description="回滚操作会用历史快照覆盖当前线上生效的 YAML 语义模型与指标口径，请确认后再执行。"
+        confirmLabel="确认回滚"
+        danger
+        onConfirm={() => {
+          const id = pendingRollbackId!;
+          setPendingRollbackId(null);
+          handleRollback(id);
+        }}
+        onCancel={() => setPendingRollbackId(null)}
+      />
     </div>
   );
 }
@@ -174,7 +189,7 @@ export function CalibrationQueueView() {
     <div className="turn-card">
       <div className="turn-header">
         <div>
-          <div className="turn-question">点踩与口径校准队列</div>
+          <h2 className="turn-question">点踩与口径校准队列</h2>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
             将用户反馈的高频或纠偏问题一键沉淀为黄金示例（Golden Example），持续拉高命中率。
           </div>

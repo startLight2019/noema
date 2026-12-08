@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { MessageSquarePlus, Pin, Star, Trash2, X } from "lucide-react";
+import { ConfirmDialog } from "./ConfirmDialog";
 import type { SessionSummaryItem } from "../types";
 
 interface Props {
@@ -22,6 +24,7 @@ export function SessionSidebar({
   onTogglePin,
   onDeleteSession,
 }: Props) {
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionSummaryItem | null>(null);
   if (!open) return null;
 
   return (
@@ -116,14 +119,14 @@ export function SessionSidebar({
                         title="删除会话"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onDeleteSession(s.id);
+                          setPendingDeleteSession(s);
                         }}
                       >
                         <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
-                  <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+                  <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
                     {s.turn_count} 轮 · {s.updated_at.slice(0, 16).replace("T", " ")}
                   </div>
                 </div>
@@ -132,6 +135,19 @@ export function SessionSidebar({
           )}
         </div>
       </aside>
+      <ConfirmDialog
+        open={pendingDeleteSession !== null}
+        title="确认删除历史对话"
+        description={`确定删除对话「${pendingDeleteSession?.title || ""}」？删除后无法恢复历史查询记录与快照。`}
+        confirmLabel="删除对话"
+        danger
+        onConfirm={() => {
+          const id = pendingDeleteSession!.id;
+          setPendingDeleteSession(null);
+          onDeleteSession(id);
+        }}
+        onCancel={() => setPendingDeleteSession(null)}
+      />
     </div>
   );
 }

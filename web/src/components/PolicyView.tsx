@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Shield, Trash2 } from "lucide-react";
 import { deleteRolePolicy, fetchRoles, saveRolePolicy } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { notifyToast } from "./ToastHost";
 import type { ColumnMaskItem, DatasetMeta, RolePolicyItem, RowPolicyItem } from "../types";
 
@@ -16,6 +17,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
   const [roles, setRoles] = useState<RolePolicyItem[]>([]);
   const [editing, setEditing] = useState<RolePolicyItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingDeleteRole, setPendingDeleteRole] = useState<RolePolicyItem | null>(null);
 
   const load = async () => {
     const list = await fetchRoles();
@@ -88,7 +90,8 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
   const dsName = dataset?.name || "";
 
   return (
-    <div className="policy-grid">
+    <>
+      <div className="policy-grid">
       <aside className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header" style={{ marginBottom: 6 }}>
           <strong style={{ fontSize: 14 }}>权限角色列表</strong>
@@ -122,10 +125,10 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
           <>
             <div className="turn-header" style={{ flexWrap: "wrap", gap: 12 }}>
               <div style={{ minWidth: 240, flex: 1 }}>
-                <div className="turn-question">
+                <h2 className="turn-question">
                   <Shield size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                   内核四层权限策略：{editing.display_name}
-                </div>
+                </h2>
                 <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
                   策略由 <code className="mono">sqlglot</code> AST 与结果脱敏器强制执行，不依赖大模型记忆。
                 </div>
@@ -141,7 +144,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                   切此视角体验问数
                 </button>
                 {editing.role_id !== "ADMIN" && (
-                  <button className="icon-btn danger" onClick={() => handleDelete(editing.role_id)}>
+                  <button className="icon-btn danger" onClick={() => setPendingDeleteRole(editing)}>
                     <Trash2 size={12} /> 删除
                   </button>
                 )}
@@ -190,7 +193,7 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
                   checked={editing.allow_exploratory_sql}
                   onChange={(e) => setEditing({ ...editing, allow_exploratory_sql: e.target.checked })}
                 />
-                允许 Track B 探索 SQL
+                允许自由 SQL 探索 (Track B)
               </label>
             </div>
 
@@ -383,6 +386,20 @@ export function PolicyView({ dataset, activeRole, onSelectRole, onRolesChanged, 
           </>
         )}
       </section>
-    </div>
+      </div>
+      <ConfirmDialog
+        open={pendingDeleteRole !== null}
+        title="确认删除权限角色"
+        description={`确定永久删除角色「${pendingDeleteRole?.display_name || ""}（${pendingDeleteRole?.role_id || ""}）」？删除后已绑定该角色的对话与嵌入策略将失效。`}
+        confirmLabel="删除角色"
+        danger
+        onConfirm={() => {
+          const id = pendingDeleteRole!.role_id;
+          setPendingDeleteRole(null);
+          handleDelete(id);
+        }}
+        onCancel={() => setPendingDeleteRole(null)}
+      />
+    </>
   );
 }

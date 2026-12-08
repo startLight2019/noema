@@ -419,22 +419,23 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
           ) : null}
         </div>
 
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {(["bar", "barh", "funnel", "line", "pie", "table"] as const).map((m) => (
-            <button
-              key={m}
-              className="icon-btn"
-              style={{
-                borderColor: mode === m ? "var(--accent)" : undefined,
-                color: mode === m ? "var(--accent)" : undefined,
-              }}
-              onClick={() => { modeTouchedRef.current = true; setMode(m); }}
-            >
-              {m === "bar" ? "柱状图" : m === "barh" ? "条形图" : m === "funnel" ? "漏斗图" : m === "line" ? "折线图" : m === "pie" ? "占比图" : "数据表"}
-            </button>
-          ))}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <div className="chart-mode-group" role="group" aria-label="图表展示形式">
+            {(["bar", "barh", "funnel", "line", "pie", "table"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`chart-mode-btn ${mode === m ? "active" : ""}`}
+                aria-pressed={mode === m}
+                onClick={() => { modeTouchedRef.current = true; setMode(m); }}
+              >
+                {m === "bar" ? "柱状图" : m === "barh" ? "条形图" : m === "funnel" ? "漏斗图" : m === "line" ? "折线图" : m === "pie" ? "占比图" : "数据表"}
+              </button>
+            ))}
+          </div>
           {mode !== "table" && numericCols.length > 0 && (
             <button
+              type="button"
               className="icon-btn"
               onClick={() => {
                 if (!instanceRef.current) return;
@@ -464,9 +465,11 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
               <tr>
                 {columns.map((col) => {
                   const meta = getColumnGlossaryTip(col, dataset);
+                  const isNum = numericCols.includes(col);
                   return (
                     <th
                       key={col}
+                      className={isNum ? "num" : undefined}
                       style={{ cursor: "pointer", userSelect: "none" }}
                       onClick={() => {
                         if (sortCol === col) {
@@ -484,7 +487,7 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
                         <span
                           style={{
                             marginLeft: 4,
-                            fontSize: 10,
+                            fontSize: 12,
                             color: "var(--governed)",
                             borderBottom: "1px dotted var(--governed)",
                           }}
@@ -511,7 +514,10 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
                           })
                         : String(val ?? "");
                     return (
-                      <td key={col} className={typeof val === "number" ? "mono" : undefined}>
+                      <td
+                        key={col}
+                        className={numericCols.includes(col) || typeof val === "number" ? "mono num" : undefined}
+                      >
                         {canSelect ? (
                           <button
                             className="icon-btn"

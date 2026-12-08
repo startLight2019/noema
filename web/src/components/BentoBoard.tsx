@@ -11,11 +11,14 @@ import {
   fetchPulseScheduler,
   runPulseCheck,
 } from "../api";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { notifyToast } from "./ToastHost";
+import type { WhyPrefill } from "./WhyPanel";
 import type { BoardCardLive, DatasetMeta, PulseAlertItem, PulseRuleItem, PulseSchedulerStatus } from "../types";
 
 interface Props {
   dataset: DatasetMeta | undefined;
-  onJumpToWhy: () => void;
+  onJumpToWhy: (prefill?: Omit<WhyPrefill, "seq">) => void;
 }
 
 export function BentoBoard({ dataset, onJumpToWhy }: Props) {
@@ -26,8 +29,41 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
   const [intervalMinutes, setIntervalMinutes] = useState("5");
   const [loadingBoard, setLoadingBoard] = useState(false);
   const [runningPulse, setRunningPulse] = useState(false);
+
+  const additiveMetrics = dataset?.metrics.filter((m) => m.additive) ?? dataset?.metrics ?? [];
+  const isFresh = dataset?.name === "sale_detail";
   const [newRuleName, setNewRuleName] = useState("");
+  const [newMetric, setNewMetric] = useState(additiveMetrics[0]?.name || "gmv");
   const [newThreshold, setNewThreshold] = useState("15");
+  const [newDirection, setNewDirection] = useState<PulseRuleItem["direction"]>("any");
+  const [baseStart, setBaseStart] = useState(isFresh ? "2026-09-01" : "2026-01-01");
+  const [baseEnd, setBaseEnd] = useState(isFresh ? "2026-09-30" : "2026-02-28");
+  const [currStart, setCurrStart] = useState(isFresh ? "2026-10-01" : "2026-03-01");
+  const [currEnd, setCurrEnd] = useState(isFresh ? "2026-10-31" : "2026-04-30");
+  const [webhookChannel, setWebhookChannel] = useState<"generic" | "wecom" | "feishu">("generic");
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [pendingDeleteCard, setPendingDeleteCard] = useState<BoardCardLive | null>(null);
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<PulseRuleItem | null>(null);
+
+  useEffect(() => {
+    if (!dataset) return;
+    const candidates = dataset.metrics.filter((m) => m.additive);
+    const list = candidates.length > 0 ? candidates : dataset.metrics;
+    if (list.length > 0 && !list.some((m) => m.name === newMetric)) {
+      setNewMetric(list[0].name);
+    }
+    if (dataset.name === "sale_detail") {
+      setBaseStart("2026-09-01");
+      setBaseEnd("2026-09-30");
+      setCurrStart("2026-10-01");
+      setCurrEnd("2026-10-31");
+    } else {
+      setBaseStart("2026-01-01");
+      setBaseEnd("2026-02-28");
+      setCurrStart("2026-03-01");
+      setCurrEnd("2026-04-30");
+    }
+  }, [dataset, newMetric]);
 
   const reload = async () => {
     setLoadingBoard(true);
@@ -55,11 +91,22 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
   const handleRunPulse = async () => {
     setRunningPulse(true);
     try {
-      const res = await runPulseCheck({});
+      const res = await runPulseCheck({
+        webhook_url: webhookUrl.trim() || undefined,
+        channel: webhookChannel,
+      });
       setAlerts(res.alerts);
       const [hist, sched] = await Promise.all([fetchPulseAlerts(20), fetchPulseScheduler()]);
       if (hist.length > 0) setAlerts(hist);
       setScheduler(sched);
+      notifyToast({
+        ok: true,
+        text: res.notified_count > 0
+          ? `巡检完成并推送 ${res.notified_count} 条异动通知。`
+          : `巡检完成，共评估 ${res.alerts.length} 条规则。`,
+      });
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "巡检失败" });
     } finally {
       setRunningPulse(false);
     }
@@ -67,33 +114,64 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
 
   const handleToggleScheduler = async (nextEnabled: boolean) => {
     const mins = Math.max(1, Number(intervalMinutes || "5"));
-    const next = await configurePulseScheduler({
-      enabled: nextEnabled,
-      interval_seconds: mins * 60,
-    });
-    setScheduler(next);
+    try {
+      const next = await configurePulseScheduler({
+        enabled: nextEnabled,
+        interval_seconds: mins * 60,
+        webhook_url: webhookUrl.trim() || undefined,
+        channel: webhookChannel,
+      });
+      setScheduler(next);
+      notifyToast({
+        ok: true,
+        text: next.enabled ? `已开启后台巡检（每 ${mins} 分钟）。` : "已暂停后台定时巡检。",
+      });
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "更新调度失败" });
+    }
   };
 
   const handleAddRule = async () => {
-    if (!dataset || !newRuleName.trim()) return;
-    const additiveMetric = dataset.metrics.find((m) => m.additive)?.name || dataset.metrics[0]?.name || "gmv";
+    if (!dataset || !newRuleName.trim()) {
+      notifyToast({ ok: false, text: "请输入监控规则名称。" });
+      return;
+    }
+    const metricName = newMetric || additiveMetrics[0]?.name || "gmv";
     const pct = Math.max(0.01, Number(newThreshold || "15") / 100);
-    const isFresh = dataset.name === "sale_detail";
-    await createPulseRule({
-      id: `pulse-${Date.now().toString(36)}`,
-      name: newRuleName.trim(),
-      dataset: dataset.name,
-      metric: additiveMetric,
-      base_period: isFresh
-        ? { start: "2026-09-01", end: "2026-09-30" }
-        : { start: "2026-01-01", end: "2026-02-28" },
-      current_period: isFresh
-        ? { start: "2026-10-01", end: "2026-10-31" }
-        : { start: "2026-03-01", end: "2026-04-30" },
-      threshold_pct: pct,
-      direction: "any",
-    });
-    setNewRuleName("");
+    try {
+      await createPulseRule({
+        id: `pulse-${Date.now().toString(36)}`,
+        name: newRuleName.trim(),
+        dataset: dataset.name,
+        metric: metricName,
+        base_period: { start: baseStart, end: baseEnd },
+        current_period: { start: currStart, end: currEnd },
+        threshold_pct: pct,
+        direction: newDirection,
+      });
+      setNewRuleName("");
+      notifyToast({ ok: true, text: `已添加监控规则「${newRuleName.trim()}」。` });
+      await reload();
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "创建监控规则失败" });
+    }
+  };
+
+  const handleConfirmDeleteCard = async () => {
+    if (!pendingDeleteCard) return;
+    const target = pendingDeleteCard;
+    setPendingDeleteCard(null);
+    await deleteBoardCard(target.id);
+    notifyToast({ ok: true, text: `已移除看板卡片「${target.title}」。` });
+    await reload();
+  };
+
+  const handleConfirmDeleteRule = async () => {
+    if (!pendingDeleteRule) return;
+    const target = pendingDeleteRule;
+    setPendingDeleteRule(null);
+    await deletePulseRule(target.id);
+    notifyToast({ ok: true, text: `已删除监控规则「${target.name}」。` });
     await reload();
   };
 
@@ -102,7 +180,7 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
       <section className="turn-card">
         <div className="turn-header">
           <div>
-            <div className="turn-question">Bento 网格活看板</div>
+            <h2 className="turn-question">Bento 网格活看板</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               每个卡片均由治理契约驱动并受当前用户行权限保护，刷新即刻重算实时数据。
             </div>
@@ -137,16 +215,27 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <strong style={{ fontSize: 13 }}>{card.title}</strong>
                   <div style={{ display: "flex", gap: 6 }}>
-                    <button className="icon-btn" title="根因调查" onClick={onJumpToWhy}>
+                    <button
+                      className="icon-btn"
+                      title="带入指标与周期至根因调查"
+                      aria-label={`对 ${card.title} 发起根因调查`}
+                      onClick={() =>
+                        onJumpToWhy({
+                          metric: card.contract.metrics[0],
+                          baseStart,
+                          baseEnd,
+                          currStart,
+                          currEnd,
+                        })
+                      }
+                    >
                       <TrendingUp size={12} />
                     </button>
                     <button
                       className="icon-btn"
                       title="移除"
-                      onClick={async () => {
-                        await deleteBoardCard(card.id);
-                        await reload();
-                      }}
+                      aria-label={`移除看板卡片 ${card.title}`}
+                      onClick={() => setPendingDeleteCard(card)}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -160,9 +249,15 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                     <table className="data-table" style={{ fontSize: 12 }}>
                       <thead>
                         <tr>
-                          {card.execution.columns.map((c) => (
-                            <th key={c}>{c}</th>
-                          ))}
+                          {card.execution.columns.map((c) => {
+                            const sample = card.execution?.rows.find((row) => row[c] !== null && row[c] !== undefined)?.[c];
+                            const isNum = typeof sample === "number";
+                            return (
+                              <th key={c} className={isNum ? "num" : undefined}>
+                                {c}
+                              </th>
+                            );
+                          })}
                         </tr>
                       </thead>
                       <tbody>
@@ -175,7 +270,7 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                                   ? v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
                                   : String(v ?? "");
                               return (
-                                <td key={c} className={typeof v === "number" ? "mono" : undefined}>
+                                <td key={c} className={typeof v === "number" ? "mono num" : undefined}>
                                   {text}
                                 </td>
                               );
@@ -195,7 +290,7 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
       <section className="turn-card">
         <div className="turn-header">
           <div>
-            <div className="turn-question">Pulse 主动指标异动监控</div>
+            <h2 className="turn-question">Pulse 主动指标异动监控</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               周期对比超出阈值时自动触发 Why 多维归因与复算门禁，支持企微 / 飞书 / Webhook 推送。
             </div>
@@ -208,20 +303,42 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
 
         <div className="pills-bar">
           <input
+            aria-label="新监控规则名称"
             value={newRuleName}
             onChange={(e) => setNewRuleName(e.target.value)}
             placeholder="新监控规则名称（如：大客户波动监控）"
             style={{
               flex: 1,
-              minWidth: 200,
+              minWidth: 180,
               border: "1px solid var(--border)",
               background: "var(--surface)",
               color: "var(--text)",
               borderRadius: 8,
               padding: "6px 10px",
-              fontSize: 12,
+              fontSize: 12.5,
             }}
           />
+          <label className="pill">
+            <span style={{ color: "var(--text-muted)" }}>指标</span>
+            <select value={newMetric} onChange={(e) => setNewMetric(e.target.value)}>
+              {additiveMetrics.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.label} ({m.name})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="pill">
+            <span style={{ color: "var(--text-muted)" }}>方向</span>
+            <select
+              value={newDirection}
+              onChange={(e) => setNewDirection(e.target.value as PulseRuleItem["direction"])}
+            >
+              <option value="any">双向波动</option>
+              <option value="drop">仅下跌告警</option>
+              <option value="spike">仅飙升告警</option>
+            </select>
+          </label>
           <label className="pill">
             <span style={{ color: "var(--text-muted)" }}>阈值</span>
             <input
@@ -232,6 +349,18 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
             />
             <span style={{ color: "var(--text-muted)" }}>%</span>
           </label>
+          <div className="pill" role="group" aria-label="规则对比基期">
+            <span style={{ color: "var(--text-muted)" }}>基期</span>
+            <input type="date" aria-label="规则基期开始" value={baseStart} onChange={(e) => setBaseStart(e.target.value)} />
+            <span>~</span>
+            <input type="date" aria-label="规则基期结束" value={baseEnd} onChange={(e) => setBaseEnd(e.target.value)} />
+          </div>
+          <div className="pill" role="group" aria-label="规则对比本期">
+            <span style={{ color: "var(--text-muted)" }}>本期</span>
+            <input type="date" aria-label="规则本期开始" value={currStart} onChange={(e) => setCurrStart(e.target.value)} />
+            <span>~</span>
+            <input type="date" aria-label="规则本期结束" value={currEnd} onChange={(e) => setCurrEnd(e.target.value)} />
+          </div>
           <button className="icon-btn" onClick={handleAddRule}>
             <Bell size={12} /> 添加规则
           </button>
@@ -255,6 +384,33 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
               />
               <span style={{ color: "var(--text-muted)" }}>分钟</span>
             </label>
+            <label className="pill">
+              <span style={{ color: "var(--text-muted)" }}>推送通道</span>
+              <select
+                value={webhookChannel}
+                onChange={(e) => setWebhookChannel(e.target.value as "generic" | "wecom" | "feishu")}
+              >
+                <option value="generic">通用 Webhook</option>
+                <option value="wecom">企业微信机器人</option>
+                <option value="feishu">飞书机器人</option>
+              </select>
+            </label>
+            <input
+              aria-label="Webhook 推送地址"
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+              placeholder="可选：Webhook URL（留空仅保留站内记录）"
+              className="mono"
+              style={{
+                minWidth: 210,
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                color: "var(--text)",
+                borderRadius: 8,
+                padding: "5px 9px",
+                fontSize: 12,
+              }}
+            />
             {scheduler?.last_run_at && (
               <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                 上次巡检：{scheduler.last_run_at.slice(0, 19).replace("T", " ")}
@@ -273,7 +429,8 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
           {rules.map((rule) => (
             <div key={rule.id} className="config-row">
               <span>
-                <strong>{rule.name}</strong> · 指标 <code className="mono">{rule.metric}</code> · 阈值 ±
+                <strong>{rule.name}</strong> · 指标 <code className="mono">{rule.metric}</code> · 方向{" "}
+                <span>{rule.direction === "drop" ? "下跌" : rule.direction === "spike" ? "飙升" : "双向"}</span> · 阈值 ±
                 {(rule.threshold_pct * 100).toFixed(0)}%
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -284,10 +441,8 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
                 <button
                   className="pill-remove"
                   title="删除监控规则"
-                  onClick={async () => {
-                    await deletePulseRule(rule.id);
-                    await reload();
-                  }}
+                  aria-label={`删除监控规则 ${rule.name}`}
+                  onClick={() => setPendingDeleteRule(rule)}
                 >
                   <Trash2 size={13} />
                 </button>
@@ -338,6 +493,24 @@ export function BentoBoard({ dataset, onJumpToWhy }: Props) {
           </div>
         )}
       </section>
+      <ConfirmDialog
+        open={pendingDeleteCard !== null}
+        title="确认移除看板卡片"
+        description={`确定从活看板中移除卡片「${pendingDeleteCard?.title || ""}」？可随时在问数台重新 Pin 固定。`}
+        confirmLabel="移除卡片"
+        danger
+        onConfirm={handleConfirmDeleteCard}
+        onCancel={() => setPendingDeleteCard(null)}
+      />
+      <ConfirmDialog
+        open={pendingDeleteRule !== null}
+        title="确认删除监控规则"
+        description={`确定删除异动监控规则「${pendingDeleteRule?.name || ""}」？删除后将不再按该规则执行定时异动巡检。`}
+        confirmLabel="删除规则"
+        danger
+        onConfirm={handleConfirmDeleteRule}
+        onCancel={() => setPendingDeleteRule(null)}
+      />
     </div>
   );
 }

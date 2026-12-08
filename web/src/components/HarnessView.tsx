@@ -68,7 +68,7 @@ export function HarnessView() {
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">Agent Harness 行为回归门禁</div>
+            <h2 className="turn-question">Agent Harness 行为回归门禁</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               一键回归 65 条确定性契约编译、跨表 JOIN、JWT 鉴权、文档净化与数学复算用例，确保改口径与换模型零退化。
             </div>
@@ -146,7 +146,7 @@ export function HarnessView() {
       <section className="turn-card" style={{ marginBottom: 0 }}>
         <div className="turn-header">
           <div>
-            <div className="turn-question">执行诊断轨迹 → 校准闭环</div>
+            <h2 className="turn-question">执行诊断轨迹 → 校准闭环</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
               将线上执行轨迹或失败问答一键送入「校准队列」，审批后自动沉淀为黄金示例（RAG 实时生效）。
             </div>

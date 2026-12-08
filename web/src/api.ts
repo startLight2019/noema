@@ -90,15 +90,29 @@ export async function executeContractDirect(
   return res.json();
 }
 
+export interface DatasourceFreshnessItem {
+  dataset: string;
+  table: string;
+  latest_ts: string | null;
+  time_field?: string;
+}
+
+export async function fetchDatasourceFreshness(): Promise<DatasourceFreshnessItem[]> {
+  const res = await fetch("/api/v1/datasource/freshness", { headers: authHeaders() });
+  return res.ok ? res.json() : [];
+}
+
 export async function streamNaturalQuery(
   sessionId: string,
   question: string,
   onEvent: (eventType: string, payload: Record<string, unknown>) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch("/api/v1/query/stream", {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ session_id: sessionId, question }),
+    signal,
   });
   if (!res.ok || !res.body) {
     throw new Error(`Query failed: HTTP ${res.status}`);

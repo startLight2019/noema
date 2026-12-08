@@ -76,7 +76,7 @@ export function EmbedGeneratorView() {
     <div className="turn-card">
       <div className="turn-header">
         <div>
-          <div className="turn-question">嵌入分发与免登录直通（iframe / JS Snippet）</div>
+          <h2 className="turn-question">嵌入分发与免登录直通（iframe / JS Snippet）</h2>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
             签发受限 Embed JWT：自动禁用探索 SQL、强制绑定角色行权限与可选数据集范围，支持内嵌 Dify/门户/CRM。
           </div>

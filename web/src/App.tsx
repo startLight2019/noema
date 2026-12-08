@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Command, Compass, Database, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Command, Compass, Database, Download, FileText, HelpCircle, History, Moon, Pin, RotateCcw, ShieldCheck, Sparkles, Square, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
   executeContractDirect,
   exportResultXlsx,
+  fetchDatasourceFreshness,
   fetchDomainMetrics,
   fetchModels,
   fetchRoles,
@@ -15,6 +16,7 @@ import {
   streamNaturalQuery,
   switchActiveModel,
   updateSessionMeta,
+  type DatasourceFreshnessItem,
   type ModelsState,
 } from "./api";
 import { AgentTimeline } from "./components/AgentTimeline";
@@ -33,7 +35,7 @@ import { QueryPills } from "./components/QueryPills";
 import { SessionSidebar } from "./components/SessionSidebar";
 import { StudioView } from "./components/StudioView";
 import { notifyToast, ToastHost } from "./components/ToastHost";
-import { WhyPanel } from "./components/WhyPanel";
+import { WhyPanel, type WhyPrefill } from "./components/WhyPanel";
 import type {
   ClarificationPayload,
   CompiledMeta,
@@ -209,6 +211,10 @@ export function App() {
   const [drawerTurnId, setDrawerTurnId] = useState<string | null>(null);
   const [studioMounted, setStudioMounted] = useState(false);
   const [studioBusyLabel, setStudioBusyLabel] = useState<string | null>(null);
+  const [freshness, setFreshness] = useState<DatasourceFreshnessItem[]>([]);
+  const [domainSummaryOpen, setDomainSummaryOpen] = useState(false);
+  const [whyPrefill, setWhyPrefill] = useState<WhyPrefill | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadSessions = () => {
     fetchSessions().then(setSessions).catch(() => { });
@@ -216,6 +222,7 @@ export function App() {
 
   const loadMeta = () => {
     fetchDomainMetrics().then(setDomain).catch(() => { });
+    fetchDatasourceFreshness().then(setFreshness).catch(() => { });
     fetchTrustedAssets().then(setAssets).catch(() => { });
     fetchModels().then(setModelsState).catch(() => { });
     fetchRoles().then(setRoles).catch(() => { });
@@ -258,12 +265,14 @@ export function App() {
     setActiveUserRole(roleId);
     if (roleId !== "ADMIN" && tab === "admin") {
       setTab("ask");
+      notifyToast({ ok: true, text: "已切换至非管理员视角，自动返回问数台。" });
     }
   };
 
   useEffect(() => {
     localStorage.setItem("noema_active_session", sessionId);
     fetchDomainMetrics().then(setDomain).catch(() => { });
+    fetchDatasourceFreshness().then(setFreshness).catch(() => { });
     fetchTrustedAssets().then(setAssets).catch(() => { });
     fetchModels().then(setModelsState).catch(() => { });
     fetchRoles().then(setRoles).catch(() => { });
@@ -349,6 +358,10 @@ export function App() {
       },
     ]);
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       await streamNaturalQuery(sessionId, question, (eventType, payload) => {
         setTurns((prev) =>
@@ -392,9 +405,23 @@ export function App() {
             return t;
           }),
         );
-      });
+      }, controller.signal);
       loadSessions();
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                ...settle(t),
+                source: "clarify",
+                summary: "已中止当前提问",
+              }
+              : t,
+          ),
+        );
+        return;
+      }
       setTurns((prev) =>
         prev.map((t) =>
           t.id === id
@@ -406,6 +433,10 @@ export function App() {
             : t,
         ),
       );
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
     }
   };
 
@@ -563,6 +594,11 @@ export function App() {
   const primaryDataset = domain?.datasets[0];
   const starters = buildDynamicStarters(domain);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
+  const activeRoleObj = roles.find((r) => r.role_id === activeRole);
+  const totalMetrics = domain?.datasets.reduce((acc, ds) => acc + ds.metrics.length, 0) ?? 0;
+  const totalDims = domain?.datasets.reduce((acc, ds) => acc + ds.dimensions.length, 0) ?? 0;
+  const latestFreshness = freshness.find((f) => f.latest_ts)?.latest_ts || null;
+  const isAsking = turns.some((t) => t.loading);
   useEffect(() => {
     if (isAdmin && tab === "admin" && adminSubTab === "studio") {
       setStudioMounted(true);
@@ -740,7 +776,18 @@ export function App() {
         </div>
       </header>
 
-      <main className="main-container">
+      {modelsState.auth_mode !== "jwt" && activeRole !== "ADMIN" && (
+        <div className="role-posture-banner" role="status">
+          <span>
+            当前处于「<strong>{activeRoleObj?.display_name || activeRole}</strong>」视角——行级权限与列脱敏策略实时生效中，治理台已隐藏。
+          </span>
+          <button type="button" className="icon-btn" onClick={() => handleRoleSwitch("ADMIN")}>
+            <RotateCcw size={12} /> 恢复管理员视角
+          </button>
+        </div>
+      )}
+
+      <main className={`main-container ${tab === "admin" && isAdmin ? "wide" : ""}`}>
         <OnboardingGuide
           open={guideOpen}
           isAdmin={isAdmin}
@@ -760,63 +807,97 @@ export function App() {
           onSwitchRole={handleRoleSwitch}
         />
         {tab === "board" && (
-          <BentoBoard dataset={primaryDataset} onJumpToWhy={() => setTab("why")} />
+          <BentoBoard
+            dataset={primaryDataset}
+            onJumpToWhy={(prefill) => {
+              if (prefill) setWhyPrefill({ ...prefill, seq: Date.now() });
+              setTab("why");
+            }}
+          />
         )}
-        {tab === "why" && <WhyPanel dataset={primaryDataset} />}
+        {tab === "why" && <WhyPanel dataset={primaryDataset} prefill={whyPrefill} />}
         {isAdmin && (
           <div style={{ display: tab === "admin" ? "block" : "none" }}>
-            <nav className="subnav-bar" aria-label="数据治理功能切换">
-              {(
-                [
-                  ["studio", "数据接入"],
-                  ["semantic", "语义建模"],
-                  ["policies", "权限中心"],
-                  ["models", "模型配置"],
-                  ["embed", "嵌入分发"],
-                  ["calibration", "校准队列"],
-                  ["audit", "审计报表"],
-                  ["harness", "评测门禁"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  className={`nav-tab ${adminSubTab === key ? "active" : ""}`}
-                  style={adminSubTab === key ? { background: "var(--surface-subtle)" } : undefined}
-                  onClick={() => setAdminSubTab(key)}
-                >
-                  {label}
-                  {key === "studio" && studioBusyLabel ? ` · ${studioBusyLabel}` : ""}
-                </button>
-              ))}
-            </nav>
+            <div className="admin-workspace">
+              <aside className="admin-sidebar" aria-label="数据治理导航">
+                {(
+                  [
+                    {
+                      group: "数据与语义",
+                      items: [
+                        ["studio", "数据接入"],
+                        ["semantic", "语义建模"],
+                      ],
+                    },
+                    {
+                      group: "安全与分发",
+                      items: [
+                        ["policies", "权限中心"],
+                        ["embed", "嵌入分发"],
+                        ["models", "模型配置"],
+                      ],
+                    },
+                    {
+                      group: "质量与合规",
+                      items: [
+                        ["calibration", "校准队列"],
+                        ["audit", "审计报表"],
+                        ["harness", "评测门禁"],
+                      ],
+                    },
+                  ] as const
+                ).map(({ group, items }) => (
+                  <div key={group} className="admin-group">
+                    <div className="admin-group-title">{group}</div>
+                    {items.map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`admin-nav-btn ${adminSubTab === key ? "active" : ""}`}
+                        onClick={() => setAdminSubTab(key)}
+                      >
+                        <span>{label}</span>
+                        {key === "studio" && studioBusyLabel && (
+                          <span className="badge governed" style={{ fontSize: 12, padding: "1px 6px" }}>
+                            {studioBusyLabel}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </aside>
 
-            {studioMounted && (
-              <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
-                <StudioView
-                  onPublished={loadMeta}
-                  onGoAsk={() => setTab("ask")}
-                  onGoPolicies={() => setAdminSubTab("policies")}
-                  onBusyChange={setStudioBusyLabel}
-                />
+              <div className="admin-main">
+                {studioMounted && (
+                  <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
+                    <StudioView
+                      onPublished={loadMeta}
+                      onGoAsk={() => setTab("ask")}
+                      onGoPolicies={() => setAdminSubTab("policies")}
+                      onBusyChange={setStudioBusyLabel}
+                    />
+                  </div>
+                )}
+                {tab === "admin" && adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
+                {tab === "admin" && adminSubTab === "policies" && (
+                  <PolicyView
+                    dataset={primaryDataset}
+                    activeRole={activeRole}
+                    onSelectRole={handleRoleSwitch}
+                    onRolesChanged={loadMeta}
+                    onJumpToAsk={() => setTab("ask")}
+                  />
+                )}
+                {tab === "admin" && adminSubTab === "models" && (
+                  <ModelConfigView onModelsUpdated={loadMeta} />
+                )}
+                {tab === "admin" && adminSubTab === "embed" && <EmbedGeneratorView />}
+                {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
+                {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
+                {tab === "admin" && adminSubTab === "harness" && <HarnessView />}
               </div>
-            )}
-            {tab === "admin" && adminSubTab === "semantic" && <SemanticEditorView onDomainUpdated={loadMeta} />}
-            {tab === "admin" && adminSubTab === "policies" && (
-              <PolicyView
-                dataset={primaryDataset}
-                activeRole={activeRole}
-                onSelectRole={handleRoleSwitch}
-                onRolesChanged={loadMeta}
-                onJumpToAsk={() => setTab("ask")}
-              />
-            )}
-            {tab === "admin" && adminSubTab === "models" && (
-              <ModelConfigView onModelsUpdated={loadMeta} />
-            )}
-            {tab === "admin" && adminSubTab === "embed" && <EmbedGeneratorView />}
-            {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
-            {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
-            {tab === "admin" && adminSubTab === "harness" && <HarnessView />}
+            </div>
           </div>
         )}
 
@@ -824,9 +905,55 @@ export function App() {
           <section className="hero-empty">
             <h1>言必有据，问数求真</h1>
             <p>
-              像问同事一样用中文提问——出图后点击柱子即可继续下钻，输入 <code>@</code> 自动联想指标，按{" "}
-              <code>⌘K</code> 秒出常用报表。
+              像问同事一样用中文提问——出图后点击柱子即可继续下钻，输入 <kbd>@</kbd> 自动联想指标，按{" "}
+              <kbd>⌘K</kbd> 秒出常用报表。
             </p>
+            <div className="workspace-posture-bar">
+              <span>
+                语义域：<strong style={{ color: "var(--text)" }}>{formatDomainDisplay(domain)}</strong>
+              </span>
+              <button
+                type="button"
+                className="posture-metric-btn"
+                aria-expanded={domainSummaryOpen}
+                onClick={() => setDomainSummaryOpen((v) => !v)}
+              >
+                已治理 {totalMetrics} 个指标 / {totalDims} 个维度
+              </button>
+              {latestFreshness && (
+                <span>
+                  数据更新至 <span className="mono" style={{ color: "var(--text)" }}>{latestFreshness.slice(0, 16)}</span>
+                </span>
+              )}
+              <span>
+                当前视角：<strong style={{ color: "var(--text)" }}>{activeRoleObj?.display_name || activeRole}</strong>
+              </span>
+            </div>
+            {domainSummaryOpen && domain && (
+              <div className="domain-glossary-popover">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13 }}>当前域已治理指标与维度清单</strong>
+                  <button type="button" className="icon-btn" onClick={() => setDomainSummaryOpen(false)}>
+                    收起
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {domain.datasets.map((ds) => (
+                    <div key={ds.name} style={{ fontSize: 12.5 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                        数据集 <span className="mono">{ds.name}</span>（表 <span className="mono">{ds.table}</span>）
+                      </div>
+                      <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                        指标：{ds.metrics.map((m) => `${m.label}(${m.name})`).join("、") || "无"}
+                      </div>
+                      <div style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                        维度：{ds.dimensions.map((d) => `${d.aliases[0] || d.name}(${d.name})`).join("、") || "无"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="starter-grid">
               {starters.map((q) => (
                 <button key={q} className="starter-chip" onClick={() => runQuestion(q)}>
@@ -838,7 +965,7 @@ export function App() {
               <div style={{ marginTop: 18, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
                 {isAdmin && (
                   <button
-                    className="send-btn"
+                    className={domain && domain.datasets.length > 0 ? "icon-btn" : "send-btn"}
                     style={{ padding: "8px 16px", fontSize: 13 }}
                     onClick={() => {
                       setTab("admin");
@@ -889,11 +1016,15 @@ export function App() {
                     const hdr = `| ${t.columns.join(" | ")} |`;
                     const sep = `| ${t.columns.map(() => "---").join(" | ")} |`;
                     const body = t.rows
-                      .slice(0, 8)
+                      .slice(0, 50)
                       .map((r) => `| ${t.columns.map((c) => String(r[c] ?? "")).join(" | ")} |`)
                       .join("\n");
+                    const truncNote =
+                      t.rows.length > 50
+                        ? `\n\n> 注：共 ${t.rows.length} 行，简报仅展示前 50 行，完整数据请导出 Excel。`
+                        : "";
                     const sqlBlock = t.compiled?.sql ? `\n\`\`\`sql\n${t.compiled.sql}\n\`\`\`\n` : "";
-                    return `## ${idx + 1}. ${t.question}\n\n- 口径轨道：${t.source}\n- 摘要：${t.summary || "-"}\n- 快照 Hash：\`${t.snapshot_hash || "-"}\`\n\n${hdr}\n${sep}\n${body}\n${sqlBlock}`;
+                    return `## ${idx + 1}. ${t.question}\n\n- 口径轨道：${t.source}\n- 摘要：${t.summary || "-"}\n- 快照 Hash：\`${t.snapshot_hash || "-"}\`\n\n${hdr}\n${sep}\n${body}${truncNote}\n${sqlBlock}`;
                   });
                 const md = `# Noema 问数分析简报 (${domain?.domain || "report"})\n\n导出时间：${new Date().toISOString()}\n\n${sections.join("\n---\n\n")}`;
                 const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
@@ -1126,7 +1257,16 @@ export function App() {
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
               />
-              <button className="send-btn" type="submit" disabled={!input.trim()}>
+              {isAsking && (
+                <button
+                  type="button"
+                  className="icon-btn danger"
+                  onClick={() => abortRef.current?.abort()}
+                >
+                  <Square size={12} /> 停止
+                </button>
+              )}
+              <button className="send-btn" type="submit" disabled={!input.trim() || isAsking}>
                 提问
               </button>
             </form>
