@@ -7,10 +7,49 @@ interface Props {
   rows: Record<string, unknown>[];
   dark: boolean;
   dataset?: DatasetMeta;
+  question?: string;
   onDrill?: (mode: "filter" | "breakdown", labelValue: string) => void;
 }
 
 const PAGE_SIZE = 10;
+const TIME_LABEL_RE = /date|time|month|week|quarter|year|日期|月份|星期|周|季度|年份/;
+
+function looksLikeTimeColumn(col: string, rows: Record<string, unknown>[]): boolean {
+  if (TIME_LABEL_RE.test(col.toLowerCase())) return true;
+  const sample = String(rows[0]?.[col] ?? "");
+  return /^\d{4}[-/Q]/.test(sample) || /^\d{4}年/.test(sample);
+}
+
+type ChartMode = "bar" | "barh" | "funnel" | "line" | "pie";
+
+function recommendChartMode(
+  rows: Record<string, unknown>[],
+  labelCol: string,
+  numericCols: string[],
+  question: string,
+): ChartMode {
+  const q = question || "";
+  if (rows.length > 1 && numericCols.length >= 1 && looksLikeTimeColumn(labelCol, rows)) {
+    return "line";
+  }
+  if (rows.length > 1 && /趋势|走势|环比|同比|按月|按日|按周/.test(q)) {
+    return "line";
+  }
+  const singleMetric = numericCols.length === 1;
+  if (singleMetric && /漏斗|转化/.test(q) && rows.length >= 2 && rows.length <= 8) {
+    return "funnel";
+  }
+  if (singleMetric && /占比|构成|份额|比例|结构/.test(q)) {
+    return "pie";
+  }
+  if (singleMetric && rows.length >= 2 && rows.length <= 6) {
+    return "pie";
+  }
+  if (singleMetric && rows.length > 6 && /排名|排行|top|前\d+/.test(q.toLowerCase())) {
+    return "barh";
+  }
+  return "bar";
+}
 
 function getColumnGlossaryTip(col: string, dataset?: DatasetMeta): { label?: string; tip?: string } {
   if (!dataset) return {};
@@ -42,8 +81,9 @@ function isFiniteNum(val: unknown): boolean {
   return Number.isFinite(Number(val));
 }
 
-export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
-  const [mode, setMode] = useState<"bar" | "line" | "pie" | "table">("bar");
+export function ChartView({ columns, rows, dark, dataset, question, onDrill }: Props) {
+  const [mode, setMode] = useState<"bar" | "barh" | "funnel" | "line" | "pie" | "table">("bar");
+  const modeTouchedRef = useRef(false);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -78,7 +118,10 @@ export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
     setSelectedLabel(null);
     setSortCol(null);
     setPage(0);
-  }, [columns, rows]);
+    if (!modeTouchedRef.current && numericCols.length > 0 && !isScalarKpi) {
+      setMode(recommendChartMode(rows, labelCol, numericCols, question || ""));
+    }
+  }, [columns, rows, labelCol, numericCols, question, isScalarKpi]);
 
   const sortedRows = useMemo(() => {
     if (!sortCol) return rows;
@@ -140,6 +183,67 @@ export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
               name: String(r[labelCol] ?? ""),
               value: isFiniteNum(r[valCol]) ? Math.max(0, Number(r[valCol])) : 0,
             })),
+          },
+        ],
+      });
+    } else if (mode === "barh") {
+      const valCol = numericCols[0];
+      const chartRows = rows.slice(0, 12);
+      instance.setOption({
+        tooltip: { trigger: "axis" },
+        grid: { left: 14, right: 24, top: 24, bottom: 16, containLabel: true },
+        xAxis: {
+          type: "value",
+          axisLabel: { color: textColor, fontSize: 11 },
+          splitLine: { lineStyle: { color: splitColor } },
+        },
+        yAxis: {
+          type: "category",
+          inverse: true,
+          data: chartRows.map((r) => String(r[labelCol] ?? "")),
+          axisLabel: { color: textColor, fontSize: 12 },
+          axisLine: { lineStyle: { color: splitColor } },
+        },
+        series: [
+          {
+            name: valCol,
+            type: "bar",
+            barMaxWidth: 22,
+            cursor: onDrillRef.current ? "pointer" : "default",
+            itemStyle: {
+              color: accent,
+              borderRadius: [0, 5, 5, 0],
+            },
+            data: chartRows.map((r) => (isFiniteNum(r[valCol]) ? Number(r[valCol]) : 0)),
+            label: { show: true, position: "right", color: textColor, fontSize: 11 },
+          },
+        ],
+      });
+    } else if (mode === "funnel") {
+      const valCol = numericCols[0];
+      let prevVal: number | null = null;
+      const funnelData = rows.slice(0, 8).map((r) => {
+        const val = isFiniteNum(r[valCol]) ? Math.max(0, Number(r[valCol])) : 0;
+        const conversion =
+          prevVal !== null && prevVal > 0 ? `（转化 ${((val / prevVal) * 100).toFixed(1)}%）` : "";
+        prevVal = val;
+        return { name: `${r[labelCol] ?? ""}${conversion}`, value: val };
+      });
+      instance.setOption({
+        tooltip: { trigger: "item", formatter: "{b}: {c}" },
+        series: [
+          {
+            name: valCol,
+            type: "funnel",
+            left: "10%",
+            width: "80%",
+            top: 24,
+            bottom: 16,
+            sort: "descending",
+            gap: 2,
+            label: { color: textColor, fontSize: 11, position: "inside" },
+            itemStyle: { borderColor: splitColor, borderWidth: 1 },
+            data: funnelData,
           },
         ],
       });
@@ -316,7 +420,7 @@ export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {(["bar", "line", "pie", "table"] as const).map((m) => (
+          {(["bar", "barh", "funnel", "line", "pie", "table"] as const).map((m) => (
             <button
               key={m}
               className="icon-btn"
@@ -324,9 +428,9 @@ export function ChartView({ columns, rows, dark, dataset, onDrill }: Props) {
                 borderColor: mode === m ? "var(--accent)" : undefined,
                 color: mode === m ? "var(--accent)" : undefined,
               }}
-              onClick={() => setMode(m)}
+              onClick={() => { modeTouchedRef.current = true; setMode(m); }}
             >
-              {m === "bar" ? "柱状图" : m === "line" ? "折线图" : m === "pie" ? "占比图" : "数据表"}
+              {m === "bar" ? "柱状图" : m === "barh" ? "条形图" : m === "funnel" ? "漏斗图" : m === "line" ? "折线图" : m === "pie" ? "占比图" : "数据表"}
             </button>
           ))}
           {mode !== "table" && numericCols.length > 0 && (

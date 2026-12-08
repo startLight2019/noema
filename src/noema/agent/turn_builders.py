@@ -7,7 +7,8 @@ from typing import Literal
 from noema.agent.diagnostics import classify_error, new_trace_id
 from noema.agent.schemas import AgUiEvent, TurnResult
 from noema.core.executor import QueryExecutionResult
-from noema.core.models import QueryContract
+from noema.core.insights import build_insight_narrative, suggest_followups
+from noema.core.models import QueryContract, SemanticDomain
 from noema.core.state import ClarificationRequest, SessionQueryState
 
 
@@ -100,8 +101,13 @@ def build_execution_turn(
     summary: str,
     events: list[AgUiEvent],
     attempts: int,
+    domain: SemanticDomain | None = None,
+    insight: bool = True,
 ) -> tuple[SessionQueryState, TurnResult]:
     """Build a completed TurnResult and updated session state."""
+    suggestions = suggest_followups(execution, contract, domain) if insight else ()
+    if insight:
+        summary = f"{summary}\n\n💡 {build_insight_narrative(execution, contract)}"
     next_state = SessionQueryState(
         session_id=session_id,
         turn_count=prev.turn_count + 1,
@@ -124,6 +130,7 @@ def build_execution_turn(
             },
         ),
         AgUiEvent(type="TEXT_MESSAGE_CONTENT", payload={"delta": summary}),
+        AgUiEvent(type="CUSTOM", payload={"name": "suggestions", "questions": list(suggestions)}),
         AgUiEvent(type="RUN_FINISHED", payload={"session_id": session_id}),
     ])
     result = TurnResult(
@@ -135,5 +142,6 @@ def build_execution_turn(
         events=tuple(events),
         summary=summary,
         attempts=attempts,
+        suggested_questions=suggestions,
     )
     return next_state, result

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -21,6 +21,7 @@ from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.metrics import metrics
 from noema.api.pulse_scheduler import PulseScheduler
 from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
@@ -49,6 +50,13 @@ class StreamQueryRequest(BaseModel):
 
     session_id: str = Field(default="default", min_length=1)
     question: str = Field(min_length=1)
+
+
+def _stream_then_finish(iterator, finish):
+    try:
+        yield from iterator
+    finally:
+        finish()
 
 
 def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
@@ -129,6 +137,14 @@ def create_app(
     def handle_permission_denied(_request: Request, exc: PermissionDeniedError) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": str(exc)})
 
+    def _enforce_rate_limit(user_context: Any) -> None:
+        if not holder.rate_limiter.allow(user_context.user_id):
+            metrics.inc("noema_rate_limit_rejections_total")
+            raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试。")
+
+    def _authenticate(request: Request) -> Any:
+        return resolver.authenticate(request.headers)
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {
@@ -147,9 +163,16 @@ def create_app(
 
     @app.post("/api/v1/query/stream")
     def stream_query(payload: StreamQueryRequest, request: Request) -> StreamingResponse:
-        user_context = resolver.authenticate(request.headers)
+        user_context = _authenticate(request)
+        _enforce_rate_limit(user_context)
+        started = time.perf_counter()
+        metrics.inc("noema_queries_total", {"track": "stream"})
+
+        def _finish() -> None:
+            metrics.observe_duration("stream", time.perf_counter() - started)
+
         return StreamingResponse(
-            stream_turn(holder, user_context, payload.session_id, payload.question),
+            _stream_then_finish(stream_turn(holder, user_context, payload.session_id, payload.question), _finish),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -157,9 +180,11 @@ def create_app(
     @app.post("/api/v1/query/contract")
     def execute_contract_direct(contract: QueryContract, request: Request) -> dict[str, object]:
         """Execute a QueryContract directly without calling an LLM (for interactive Query Pills)."""
-        user_context = resolver.authenticate(request.headers)
+        user_context = _authenticate(request)
+        _enforce_rate_limit(user_context)
         session_id = (request.headers.get("x-session-id") or "").strip()
         started = time.perf_counter()
+        metrics.inc("noema_queries_total", {"track": "contract"})
         try:
             compile_governed(contract, holder.domain, user_context, dialect=holder.adapter.dialect)
             result = execute_governed_query(contract, holder.domain, user_context, holder.adapter)
@@ -240,7 +265,20 @@ def create_app(
             "duration_ms": int((time.perf_counter() - started) * 1000),
             "snapshot_hash": result.snapshot_hash,
         })
+        metrics.observe_duration("contract", time.perf_counter() - started)
         return result.model_dump(mode="json")
+
+    @app.get("/api/v1/datasource/freshness")
+    def datasource_freshness(request: Request) -> list[dict[str, object]]:
+        """Latest physical data timestamp per dataset (TTL-cached, governed gateway)."""
+        user_context = _authenticate(request)
+        return holder.freshness_cache.get_or_probe(
+            holder.domain, user_context, holder.adapter.dialect, holder.adapter
+        )
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics() -> Response:
+        return Response(content=metrics.render(), media_type="text/plain; version=0.0.4")
 
     install_runtime_logging(app)
     app.include_router(build_governance_router(holder))

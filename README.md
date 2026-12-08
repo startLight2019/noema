@@ -43,7 +43,13 @@ uv run ruff check src tests scripts eval
 uv run python scripts/check_guardrails.py
 ```
 
-详细产品与架构设计见 [docs/DESIGN.md](docs/DESIGN.md)，工程护栏见 [AGENTS.md](AGENTS.md)。
+真实 LLM 黄金集评测（需 `.env` 配置 `NOEMA_LLM_*`，7 题结构化断言 + 安全红线，退出码门禁 ≥ 85%）：
+
+```bash
+uv run python eval/harness.py --mode live-llm --models <模型名> --json-out eval/report.json
+```
+
+详细产品与架构设计见 [docs/DESIGN.md](docs/DESIGN.md)，产品化路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，工程护栏见 [AGENTS.md](AGENTS.md)。
 
 ## 许可证
 

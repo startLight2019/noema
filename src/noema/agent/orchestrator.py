@@ -123,6 +123,7 @@ class NoemaOrchestrator:
                 summary=asset.title,
                 events=events,
                 attempts=0,
+                domain=domain,
             )
             self.sessions[session_id] = next_state
             return res
@@ -245,6 +246,7 @@ class NoemaOrchestrator:
                 summary=summary,
                 events=events,
                 attempts=attempt,
+                domain=domain,
             )
             self.sessions[session_id] = next_state
             return res

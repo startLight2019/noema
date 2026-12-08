@@ -368,6 +368,7 @@ export function App() {
                 rows: (payload.rows as Record<string, unknown>[]) || [],
                 snapshot_hash: String(payload.snapshot_hash || ""),
                 doc_citations: (payload.doc_citations as DocCitation[]) || [],
+                suggestions: (payload.suggestions as string[]) || [],
               };
             }
             if (eventType === "RUN_ERROR") {
@@ -1057,10 +1058,20 @@ export function App() {
               ) : (
                 !turn.loading &&
                 turn.summary && (
-                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12, whiteSpace: "pre-line" }}>
                     {turn.summary}
                   </div>
                 )
+              )}
+
+              {!turn.loading && turn.suggestions && turn.suggestions.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  {turn.suggestions.map((q) => (
+                    <button key={q} className="starter-chip" onClick={() => runQuestion(q)} style={{ color: "var(--text-muted)" }}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
               )}
 
               {!turn.loading && turn.columns.length > 0 && (
@@ -1069,6 +1080,7 @@ export function App() {
                   rows={turn.rows}
                   dark={dark}
                   dataset={primaryDataset}
+                  question={turn.question}
                   onDrill={(mode, val) => handleDrill(turn, mode, val)}
                 />
               )}

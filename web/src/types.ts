@@ -171,6 +171,7 @@ export interface TurnItem {
   rows: Record<string, unknown>[];
   snapshot_hash: string;
   doc_citations: DocCitation[];
+  suggestions?: string[];
   clarification: ClarificationPayload | null;
   error_detail?: ErrorDetail | null;
   timeline: ProgressStep[];

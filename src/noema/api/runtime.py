@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from noema.adapters.interfaces import AuditSink
 from noema.adapters.storage.audit_store import SqliteAuditStore
@@ -17,13 +17,13 @@ from noema.agent.demo_llm import RuleBasedDemoLlm
 from noema.agent.diagnostics import TraceRecorder
 from noema.agent.llm import OpenAICompatibleClient
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.freshness import FreshnessCache
+from noema.api.pulse_scheduler import PulseScheduler
+from noema.api.rate_limit import RateLimiter
 from noema.core.doc_search import MarkdownDocIndex
 from noema.core.executor import ReadOnlyExecutor
 from noema.core.models import SemanticDomain
 from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore
-
-if TYPE_CHECKING:
-    from noema.api.pulse_scheduler import PulseScheduler
 
 
 @dataclass
@@ -49,6 +49,8 @@ class RuntimeHolder:
     audit_store: AuditSink = field(default_factory=SqliteAuditStore)
     auth_mode: Literal["dev", "jwt"] = "dev"
     pulse_scheduler: PulseScheduler | None = None
+    rate_limiter: RateLimiter = field(default_factory=RateLimiter.from_env)
+    freshness_cache: FreshnessCache = field(default_factory=FreshnessCache)
 
     def append_golden_example(self, example: GoldenExample) -> None:
         """Persist a promoted golden example and refresh the in-memory knowledge store."""

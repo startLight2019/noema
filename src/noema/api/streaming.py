@@ -49,6 +49,7 @@ def _snapshot_payload(turn: TurnResult, question: str, citations: list[dict[str,
         "source": turn.source,
         "summary": turn.summary,
         "doc_citations": citations,
+        "suggestions": list(turn.suggested_questions),
         "contract": (
             turn.state.last_contract.model_dump(mode="json") if turn.state.last_contract else None
         ),

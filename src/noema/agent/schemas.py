@@ -40,4 +40,5 @@ class TurnResult(FrozenModel):
     events: tuple[AgUiEvent, ...] = ()
     summary: str = ""
     attempts: int = 0
+    suggested_questions: tuple[str, ...] = ()
     error_detail: ErrorDetail | None = None
