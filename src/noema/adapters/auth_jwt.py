@@ -10,7 +10,7 @@ import logging
 import os
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from noema.adapters.interfaces import AuthProvider, discover_plugins
@@ -39,6 +39,37 @@ def encode_hs256_jwt(payload: Mapping[str, Any], secret: str, exp_seconds: int =
     signing_input = f"{header_b64}.{claims_b64}".encode("ascii")
     sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     return f"{header_b64}.{claims_b64}.{_b64url_encode(sig)}"
+
+
+def encode_embed_jwt(
+    user_id: str,
+    roles: Sequence[str],
+    secret: str,
+    *,
+    ttl_seconds: int = 3600,
+    allowed_datasets: Sequence[str] | None = None,
+    allowed_origins: Sequence[str] = (),
+    workspace_id: str = "default",
+) -> str:
+    """Sign a restricted HS256 JWT dedicated to embedded no-login sessions."""
+    payload: dict[str, Any] = {
+        "sub": user_id,
+        "roles": list(roles),
+        "token_type": "embed",
+        "allow_exploratory_sql": False,
+        "allowed_datasets": list(allowed_datasets) if allowed_datasets is not None else None,
+        "allowed_origins": [o.strip().rstrip("/") for o in allowed_origins if o and o.strip()],
+        "workspace_id": workspace_id or "default",
+    }
+    return encode_hs256_jwt(payload, secret, exp_seconds=ttl_seconds)
+
+
+def extract_bearer_or_embed_token(headers: Mapping[str, str]) -> str:
+    """Extract JWT from Authorization: Bearer <tok> or X-Embed-Token header."""
+    auth_header = str(headers.get("authorization") or headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return str(headers.get("x-embed-token") or headers.get("X-Embed-Token") or "").strip()
 
 
 def decode_hs256_jwt(token: str, secret: str) -> dict[str, Any]:
@@ -117,19 +148,24 @@ class CompositeAuthProvider(AuthProvider):
             column_masks=tuple(masks),
         )
 
+    def decode_token(self, token: str) -> dict[str, Any]:
+        if not self.jwt_secret:
+            raise PermissionDeniedError("服务端未配置 NOEMA_JWT_SECRET，无法验证 Bearer Token。")
+        return decode_hs256_jwt(token, self.jwt_secret)
+
     def authenticate(self, headers: Mapping[str, str]) -> UserContext:
-        auth_header = str(headers.get("authorization") or headers.get("Authorization") or "").strip()
-        if auth_header.lower().startswith("bearer "):
-            if not self.jwt_secret:
-                raise PermissionDeniedError("服务端未配置 NOEMA_JWT_SECRET，无法验证 Bearer Token。")
-            token = auth_header[7:].strip()
-            claims = decode_hs256_jwt(token, self.jwt_secret)
+        token = extract_bearer_or_embed_token(headers)
+        if token:
+            claims = self.decode_token(token)
             user_id = str(claims.get("sub") or claims.get("user_id") or "").strip()
             if not user_id:
                 raise PermissionDeniedError("Token 缺少 sub 用户标识。")
             raw_roles = claims.get("roles") or ([claims["role"]] if claims.get("role") else [])
             role_list = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else [str(raw_roles)]
-            return self._build_context_from_roles(user_id, role_list)
+            ctx = self._build_context_from_roles(user_id, role_list)
+            if claims.get("token_type") == "embed":
+                return _apply_embed_restrictions(ctx, claims, headers)
+            return ctx
 
         if self.auth_mode == "jwt":
             raise PermissionDeniedError("生产模式要求提供有效的 Authorization: Bearer <token>。")
@@ -137,6 +173,23 @@ class CompositeAuthProvider(AuthProvider):
         user_id = str(headers.get("x-user-id") or "dev_user").strip() or "dev_user"
         role_id = str(headers.get("x-user-role") or "ADMIN").strip() or "ADMIN"
         return self._build_context_from_roles(user_id, [role_id])
+
+
+def _apply_embed_restrictions(
+    ctx: UserContext, claims: Mapping[str, Any], headers: Mapping[str, str]
+) -> UserContext:
+    allowed_origins = [str(o).strip().rstrip("/") for o in (claims.get("allowed_origins") or []) if str(o).strip()]
+    origin = str(headers.get("origin") or headers.get("Origin") or "").strip().rstrip("/")
+    if allowed_origins and origin and origin not in allowed_origins:
+        raise PermissionDeniedError("嵌入来源域名未授权。")
+
+    token_ds_raw = claims.get("allowed_datasets")
+    allowed_ds = ctx.allowed_datasets
+    if token_ds_raw is not None:
+        token_ds = frozenset(str(d).strip() for d in token_ds_raw if str(d).strip())
+        allowed_ds = token_ds if allowed_ds is None else (allowed_ds & token_ds)
+
+    return ctx.model_copy(update={"allow_exploratory_sql": False, "allowed_datasets": allowed_ds})
 
 
 def build_runtime_auth(role_store: SqliteRoleAuthStore) -> tuple[AuthProvider, Literal["dev", "jwt"]]:
@@ -150,7 +203,8 @@ def build_runtime_auth(role_store: SqliteRoleAuthStore) -> tuple[AuthProvider, L
         return plugins[plugin_name](role_store), auth_mode
 
     secret = os.environ.get("NOEMA_JWT_SECRET", "").strip()
-    if auth_mode == "jwt" and not secret:
+    if not secret:
         secret = secrets.token_hex(32)
-        logger.warning("NOEMA_AUTH_MODE=jwt 但未设置 NOEMA_JWT_SECRET，已生成本进程临时密钥。")
+        if auth_mode == "jwt":
+            logger.warning("NOEMA_AUTH_MODE=jwt 但未设置 NOEMA_JWT_SECRET，已生成本进程临时密钥。")
     return CompositeAuthProvider(role_store, auth_mode=auth_mode, jwt_secret=secret), auth_mode

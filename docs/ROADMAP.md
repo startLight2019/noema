@@ -18,7 +18,7 @@
 | 数据解读（洞察叙述） ⭐ 智能问数对标第一优先 | 腾讯云 ChatBI / 网易有数 / 阿里 DataWorks 全部标配；当前 completed turn 的 summary 仅为模板文案 | ✅ `core/insights.py` 确定性叙述（总览/领先项/趋势）追加进 summary，`tests/test_insights.py` |
 | 智能追问建议 ⭐ | WrenAI 每答必生成 3 个相关问题，对话体验标配 | ✅ `TurnResult.suggested_questions` + result_snapshot/suggestions 事件 + 前端 chips |
 | 图表意图推荐与图型扩充 ⭐ | 现仅「单指标+维度→饼，其余→柱/线」；行业按问题意图选图 | ✅ `ChartView.recommendChartMode`：时间列/趋势词→折线、占比词或≤6类→饼图、漏斗/转化词→漏斗图、排名词+多行→条形图；地图图型待后续 |
-| 嵌入分发能力 | SQLBot 靠「嵌入一切」（iframe/n8n/Dify）铺量决定生态位 | 精简会话页 + 免登录 token 直通，支持 iframe / JS snippet 集成 |
+| 嵌入分发能力 | SQLBot 靠「嵌入一切」（iframe/n8n/Dify）铺量决定生态位 | ✅ 受限 Embed JWT（禁探索 SQL/收敛数据集/Origin 校验）+ `routes_embed.py`（`/api/v1/embed/tokens`、`/embed.js`）+ `/embed` 精简会话页与治理台生成器 |
 | 可选向量检索后端 | Spider 2.0 头号错误是 schema linking（27.6%）；单域 10 表够用、百表吃力 | 挂 `entry_points` 的可选 embedding 检索器，保持「默认零依赖、规模可外挂」 |
 | 数据就绪时间透出 | 竞品普遍显示「数据更新至 X 时 X 分」，可控性卖点一部分 | ✅ `GET /api/v1/datasource/freshness`：经合规网关探测各数据集物理 MAX(time)（TTL 300s 缓存，逻辑时间字段→物理列映射），`tests/test_observability_freshness.py` |
 | PG 持久化后端（AuditSink / SessionStore 优先） | 审计与会话丢不起；SQLite 无法多副本部署与备份 | 复用 SQLAlchemy，先做 audit + session 两个 store 的 PG 实现，其余 store 保持 SQLite |

@@ -22,6 +22,7 @@ import type {
 } from "./types";
 
 let activeUserRole = "ADMIN";
+let activeBearerToken = "";
 
 export function getActiveUserRole(): string {
   return activeUserRole;
@@ -31,7 +32,21 @@ export function setActiveUserRole(roleId: string): void {
   activeUserRole = roleId || "ADMIN";
 }
 
+export function getAuthToken(): string {
+  return activeBearerToken;
+}
+
+export function setAuthToken(token: string): void {
+  activeBearerToken = token.trim();
+}
+
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  if (activeBearerToken) {
+    return {
+      Authorization: `Bearer ${activeBearerToken}`,
+      ...extra,
+    };
+  }
   return {
     "x-user-role": activeUserRole,
     ...extra,
@@ -667,4 +682,52 @@ export async function sendTraceToFeedback(traceId: string): Promise<void> {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.detail || "转入校准队列失败");
   }
+}
+
+export interface EmbedSessionInfo {
+  valid: boolean;
+  token_type: string;
+  user_id: string;
+  roles: string[];
+  allowed_datasets: string[] | null;
+  allow_exploratory_sql: boolean;
+  domain: string;
+  expires_at: string | null;
+}
+
+export interface EmbedTokenResponse {
+  token: string;
+  expires_at: string;
+  ttl_seconds: number;
+  roles: string[];
+  allowed_datasets: string[] | null;
+  embed_url: string;
+  iframe_html: string;
+  script_snippet: string;
+}
+
+export async function verifyEmbedToken(): Promise<EmbedSessionInfo> {
+  const res = await fetch("/api/v1/embed/verify", { headers: authHeaders() });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "嵌入令牌无效或已过期");
+  return data;
+}
+
+export async function issueEmbedToken(payload: {
+  user_id: string;
+  roles: string[];
+  allowed_datasets: string[] | null;
+  ttl_seconds: number;
+  allowed_origins: string[];
+  theme: "light" | "dark";
+  title: string;
+}): Promise<EmbedTokenResponse> {
+  const res = await fetch("/api/v1/embed/tokens", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "签发嵌入令牌失败");
+  return data;
 }

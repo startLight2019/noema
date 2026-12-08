@@ -48,6 +48,7 @@ class RuntimeHolder:
     session_store: SqliteSessionStore = field(default_factory=SqliteSessionStore)
     audit_store: AuditSink = field(default_factory=SqliteAuditStore)
     auth_mode: Literal["dev", "jwt"] = "dev"
+    jwt_secret: str = ""
     pulse_scheduler: PulseScheduler | None = None
     rate_limiter: RateLimiter = field(default_factory=RateLimiter.from_env)
     freshness_cache: FreshnessCache = field(default_factory=FreshnessCache)

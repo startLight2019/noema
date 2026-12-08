@@ -22,6 +22,7 @@ import { AuditLogView } from "./components/AuditLogView";
 import { BentoBoard } from "./components/BentoBoard";
 import { ChartView } from "./components/ChartView";
 import { CommandPalette } from "./components/CommandPalette";
+import { EmbedGeneratorView } from "./components/EmbedGeneratorView";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
 import { CalibrationQueueView, SemanticEditorView } from "./components/GovernanceViews";
 import { HarnessView } from "./components/HarnessView";
@@ -179,7 +180,7 @@ export function App() {
   const [dark, setDark] = useState(false);
   const [tab, setTab] = useState<"ask" | "board" | "why" | "admin">("ask");
   const [adminSubTab, setAdminSubTab] = useState<
-    "studio" | "semantic" | "policies" | "models" | "calibration" | "audit" | "harness"
+    "studio" | "semantic" | "policies" | "models" | "embed" | "calibration" | "audit" | "harness"
   >("studio");
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [sessionId, setSessionId] = useState(
@@ -764,6 +765,7 @@ export function App() {
                   ["semantic", "语义建模"],
                   ["policies", "权限中心"],
                   ["models", "模型配置"],
+                  ["embed", "嵌入分发"],
                   ["calibration", "校准队列"],
                   ["audit", "审计报表"],
                   ["harness", "评测门禁"],
@@ -804,6 +806,7 @@ export function App() {
             {tab === "admin" && adminSubTab === "models" && (
               <ModelConfigView onModelsUpdated={loadMeta} />
             )}
+            {tab === "admin" && adminSubTab === "embed" && <EmbedGeneratorView />}
             {tab === "admin" && adminSubTab === "calibration" && <CalibrationQueueView />}
             {tab === "admin" && adminSubTab === "audit" && <AuditLogView />}
             {tab === "admin" && adminSubTab === "harness" && <HarnessView />}

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import os
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from noema.adapters.auth_jwt import CompositeAuthProvider
 from noema.adapters.interfaces import AuditSink, AuthProvider
 from noema.adapters.storage.audit_store import SqliteAuditStore
-from noema.adapters.storage.auth_store import DynamicRoleAuthProvider, SqliteRoleAuthStore
+from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
 from noema.adapters.storage.datasource_store import SqliteDatasourceStore
 from noema.adapters.storage.llm_store import SqliteLlmStore
@@ -25,6 +27,7 @@ from noema.api.metrics import metrics
 from noema.api.pulse_scheduler import PulseScheduler
 from noema.api.routes_a2a import build_a2a_router
 from noema.api.routes_analysis import build_analysis_router
+from noema.api.routes_embed import build_embed_router
 from noema.api.routes_governance import build_governance_router
 from noema.api.routes_harness import build_harness_router
 from noema.api.routes_im_bot import build_im_bot_router
@@ -36,6 +39,7 @@ from noema.api.routes_studio import build_studio_router
 from noema.api.routes_studio_db import build_studio_db_router
 from noema.api.runtime import RuntimeHolder
 from noema.api.runtime_logs import install_runtime_logging
+from noema.api.static_spa import mount_web_dist
 from noema.api.streaming import stream_turn
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
@@ -57,24 +61,6 @@ def _stream_then_finish(iterator, finish):
         yield from iterator
     finally:
         finish()
-
-
-def _mount_web_dist(app: FastAPI, web_dist_dir: Path | None) -> None:
-    dist = web_dist_dir or (Path(__file__).resolve().parents[3] / "web" / "dist")
-    index_file = dist / "index.html"
-    if not index_file.exists():
-        return
-    assets_dir = dist / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
-
-    @app.get("/", include_in_schema=False)
-    def serve_spa_index() -> FileResponse:
-        return FileResponse(index_file)
-
-    @app.get("/favicon.ico", include_in_schema=False)
-    def serve_favicon() -> Response:
-        return Response(status_code=204)
 
 
 def create_app(
@@ -99,6 +85,7 @@ def create_app(
     session_store: SqliteSessionStore | None = None,
     audit_store: AuditSink | None = None,
     auth_mode: Literal["dev", "jwt"] = "dev",
+    jwt_secret: str | None = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
     app = FastAPI(title="Noema Data Agent API", version="0.4.0")
@@ -109,7 +96,15 @@ def create_app(
     m_store = llm_store or SqliteLlmStore(":memory:")
     s_store = session_store or SqliteSessionStore(":memory:")
     a_store = audit_store or SqliteAuditStore(":memory:")
-    resolver = auth_provider or DynamicRoleAuthProvider(r_store)
+    effective_secret = (
+        jwt_secret
+        or str(getattr(auth_provider, "jwt_secret", "") or "").strip()
+        or os.environ.get("NOEMA_JWT_SECRET", "").strip()
+        or secrets.token_hex(32)
+    )
+    resolver = auth_provider or CompositeAuthProvider(
+        r_store, auth_mode=auth_mode, jwt_secret=effective_secret
+    )
     holder = RuntimeHolder(
         orchestrator=orchestrator,
         domain=domain,
@@ -129,6 +124,7 @@ def create_app(
         session_store=s_store,
         audit_store=a_store,
         auth_mode=auth_mode,
+        jwt_secret=effective_secret,
     )
     holder.pulse_scheduler = PulseScheduler(holder)
     app.state.holder = holder
@@ -292,5 +288,6 @@ def create_app(
     app.include_router(build_sessions_router(holder))
     app.include_router(build_harness_router(holder))
     app.include_router(build_im_bot_router(holder))
-    _mount_web_dist(app, web_dist_dir)
+    app.include_router(build_embed_router(holder, resolver))
+    mount_web_dist(app, web_dist_dir)
     return app
