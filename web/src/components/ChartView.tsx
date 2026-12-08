@@ -88,6 +88,7 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
+  const [openGlossaryCol, setOpenGlossaryCol] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<echarts.ECharts | null>(null);
   const onDrillRef = useRef(onDrill);
@@ -118,6 +119,7 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
     setSelectedLabel(null);
     setSortCol(null);
     setPage(0);
+    setOpenGlossaryCol(null);
     if (!modeTouchedRef.current && numericCols.length > 0 && !isScalarKpi) {
       setMode(recommendChartMode(rows, labelCol, numericCols, question || ""));
     }
@@ -460,42 +462,63 @@ export function ChartView({ columns, rows, dark, dataset, question, onDrill }: P
         <div key="chart-view-echarts" ref={chartRef} style={{ width: "100%", height: 248 }} />
       ) : (
         <div key="chart-view-table" style={{ overflowX: "auto" }}>
+          {openGlossaryCol && (() => {
+            const activeTip = getColumnGlossaryTip(openGlossaryCol, dataset);
+            if (!activeTip.tip) return null;
+            return (
+              <div className="glossary-tip-popover" role="region" aria-label={`字段 ${openGlossaryCol} 口径说明`}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                  <div style={{ whiteSpace: "pre-line" }}>{activeTip.tip}</div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setOpenGlossaryCol(null)}
+                  >
+                    收起
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
           <table className="data-table">
             <thead>
               <tr>
                 {columns.map((col) => {
                   const meta = getColumnGlossaryTip(col, dataset);
                   const isNum = numericCols.includes(col);
+                  const ariaSort: "ascending" | "descending" | "none" =
+                    sortCol === col ? (sortDir === "desc" ? "descending" : "ascending") : "none";
                   return (
-                    <th
-                      key={col}
-                      className={isNum ? "num" : undefined}
-                      style={{ cursor: "pointer", userSelect: "none" }}
-                      onClick={() => {
-                        if (sortCol === col) {
-                          setSortDir((d) => (d === "desc" ? "asc" : "desc"));
-                        } else {
-                          setSortCol(col);
-                          setSortDir("desc");
-                        }
-                        setPage(0);
-                      }}
-                      title={meta.tip ? `${meta.tip}\n（点击列头排序）` : "点击排序"}
-                    >
-                      <span>{meta.label ? `${meta.label} (${col})` : col}</span>
+                    <th key={col} className={isNum ? "num" : undefined} aria-sort={ariaSort}>
+                      <button
+                        type="button"
+                        className="th-sort-btn"
+                        onClick={() => {
+                          if (sortCol === col) {
+                            setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+                          } else {
+                            setSortCol(col);
+                            setSortDir("desc");
+                          }
+                          setPage(0);
+                        }}
+                        title="点击按此列排序"
+                      >
+                        <span>{meta.label ? `${meta.label} (${col})` : col}</span>
+                        {sortCol === col && <span>{sortDir === "desc" ? "↓" : "↑"}</span>}
+                      </button>
                       {meta.tip && (
-                        <span
-                          style={{
-                            marginLeft: 4,
-                            fontSize: 12,
-                            color: "var(--governed)",
-                            borderBottom: "1px dotted var(--governed)",
-                          }}
+                        <button
+                          type="button"
+                          className="glossary-tip-btn"
+                          aria-expanded={openGlossaryCol === col}
+                          aria-label={`查看 ${meta.label || col} 口径说明`}
+                          title={meta.tip}
+                          onClick={() => setOpenGlossaryCol((cur) => (cur === col ? null : col))}
                         >
                           口径ⓘ
-                        </span>
+                        </button>
                       )}
-                      {sortCol === col ? (sortDir === "desc" ? " ↓" : " ↑") : ""}
                     </th>
                   );
                 })}

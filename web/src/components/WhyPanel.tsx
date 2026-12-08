@@ -105,18 +105,18 @@ export function WhyPanel({
               ))}
             </select>
           </label>
-          <label className="pill">
+          <div className="pill" role="group" aria-label="基期时间范围">
             <span style={{ color: "var(--text-muted)" }}>基期</span>
-            <input type="date" value={baseStart} onChange={(e) => setBaseStart(e.target.value)} />
+            <input type="date" aria-label="基期开始日期" value={baseStart} onChange={(e) => setBaseStart(e.target.value)} />
             <span>~</span>
-            <input type="date" value={baseEnd} onChange={(e) => setBaseEnd(e.target.value)} />
-          </label>
-          <label className="pill">
+            <input type="date" aria-label="基期结束日期" value={baseEnd} onChange={(e) => setBaseEnd(e.target.value)} />
+          </div>
+          <div className="pill" role="group" aria-label="本期时间范围">
             <span style={{ color: "var(--text-muted)" }}>本期</span>
-            <input type="date" value={currStart} onChange={(e) => setCurrStart(e.target.value)} />
+            <input type="date" aria-label="本期开始日期" value={currStart} onChange={(e) => setCurrStart(e.target.value)} />
             <span>~</span>
-            <input type="date" value={currEnd} onChange={(e) => setCurrEnd(e.target.value)} />
-          </label>
+            <input type="date" aria-label="本期结束日期" value={currEnd} onChange={(e) => setCurrEnd(e.target.value)} />
+          </div>
         </div>
 
         {error && (

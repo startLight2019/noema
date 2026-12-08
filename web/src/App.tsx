@@ -214,6 +214,7 @@ export function App() {
   const [freshness, setFreshness] = useState<DatasourceFreshnessItem[]>([]);
   const [domainSummaryOpen, setDomainSummaryOpen] = useState(false);
   const [whyPrefill, setWhyPrefill] = useState<WhyPrefill | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadSessions = () => {
@@ -306,6 +307,9 @@ export function App() {
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
         setDrawerTurnId(null);
+        setHistoryOpen(false);
+        setGuideOpen(false);
+        setDomainSummaryOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -329,6 +333,10 @@ export function App() {
         item.key.toLowerCase().includes(filter),
     );
   }, [input, domain]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionCandidates.length, input]);
 
   const runQuestion = async (rawQuestion: string) => {
     const question = rawQuestion.trim();
@@ -636,23 +644,26 @@ export function App() {
             <span className="brand-mark" aria-hidden="true">N</span>
             Noema
           </button>
-          <span
-            className="brand-sub"
-            style={isAdmin ? { cursor: "pointer" } : undefined}
-            title={
-              isAdmin
-                ? `点击前往数据接入与建模 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`
-                : `格物问数 · ${formatDomainDisplay(domain)}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`
-            }
-            onClick={() => {
-              if (isAdmin) {
+          {isAdmin ? (
+            <button
+              type="button"
+              className="brand-sub"
+              title={`点击前往数据接入与建模 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+              onClick={() => {
                 setTab("admin");
                 setAdminSubTab("studio");
-              }
-            }}
-          >
-            格物问数 · {formatDomainDisplay(domain)}
-          </span>
+              }}
+            >
+              格物问数 · {formatDomainDisplay(domain)}
+            </button>
+          ) : (
+            <span
+              className="brand-sub"
+              title={`格物问数 · ${formatDomainDisplay(domain)}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+            >
+              格物问数 · {formatDomainDisplay(domain)}
+            </span>
+          )}
         </div>
 
         <nav className="nav-tabs">
@@ -758,7 +769,12 @@ export function App() {
               演示规划器
             </span>
           )}
-          <button className="icon-btn" onClick={() => setPaletteOpen(true)} title="认证资产与快捷指令 (⌘K)">
+          <button
+            className="icon-btn"
+            onClick={() => setPaletteOpen(true)}
+            title="认证资产与快捷指令 (⌘K)"
+            aria-label="打开认证资产与快捷指令"
+          >
             <Command size={13} /> K
           </button>
           <button
@@ -1224,14 +1240,18 @@ export function App() {
         <div className="composer-dock">
           <div className="composer-wrap">
             {mentionCandidates.length > 0 && (
-              <div className="mention-menu">
-                {mentionCandidates.map((item) => (
+              <div className="mention-menu" role="listbox" aria-label="治理指标与维度联想">
+                {mentionCandidates.map((item, idx) => (
                   <button
                     key={item.key}
-                    className="mention-item"
+                    type="button"
+                    role="option"
+                    aria-selected={idx === mentionIndex}
+                    className={`mention-item ${idx === mentionIndex ? "selected" : ""}`}
+                    onMouseEnter={() => setMentionIndex(idx)}
                     onClick={() => {
-                      const idx = input.lastIndexOf("@");
-                      setInput(`${input.slice(0, idx)}${item.label} `);
+                      const atIdx = input.lastIndexOf("@");
+                      setInput(`${input.slice(0, atIdx)}${item.label} `);
                     }}
                   >
                     <span>{item.label}</span>
@@ -1255,6 +1275,29 @@ export function App() {
                 name="ask_input"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (mentionCandidates.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                  } else if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    const picked = mentionCandidates[mentionIndex] || mentionCandidates[0];
+                    if (picked) {
+                      const atIdx = input.lastIndexOf("@");
+                      setInput(`${input.slice(0, atIdx)}${picked.label} `);
+                    }
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    const atIdx = input.lastIndexOf("@");
+                    if (atIdx !== -1) {
+                      setInput(input.slice(0, atIdx));
+                    }
+                  }
+                }}
                 placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
               />
               {isAsking && (
@@ -1289,10 +1332,10 @@ export function App() {
         isAdmin={isAdmin}
         onClose={() => setPaletteOpen(false)}
         onRunQuestion={runQuestion}
-        onSwitchTab={(next) => {
-          if (next === "semantic" || next === "calibration") {
+        onSwitchTab={(next, adminSub) => {
+          if (next === "admin") {
             setTab("admin");
-            setAdminSubTab(next);
+            if (adminSub) setAdminSubTab(adminSub);
           } else {
             setTab(next);
           }

@@ -573,7 +573,7 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
               </div>
             )}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
             {!step1Collapsed && (
               <>
                 <button
@@ -909,31 +909,26 @@ export function StudioView({ onPublished, onGoAsk, onGoPolicies, onBusyChange }:
                 return (
                   <div
                     key={t.name}
-                    onClick={() => setPreviewTable(t)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "6px 8px",
-                      borderRadius: 6,
-                      cursor: "pointer",
-                      background: previewTable?.name === t.name ? "var(--surface-subtle)" : undefined,
-                      fontSize: 12.5,
-                    }}
+                    className={`table-pick-row ${previewTable?.name === t.name ? "active" : ""}`}
                   >
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input
-                        id={`tbl-chk-${t.name}`}
-                        name="selected_table"
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleTable(t.name)}
-                        onClick={(e) => e.stopPropagation()}
-                      />
+                    <input
+                      id={`tbl-chk-${t.name}`}
+                      name="selected_table"
+                      type="checkbox"
+                      aria-label={`选择表 ${t.name}`}
+                      checked={checked}
+                      onChange={() => toggleTable(t.name)}
+                    />
+                    <button
+                      type="button"
+                      className="table-preview-btn"
+                      onClick={() => setPreviewTable(t)}
+                    >
                       <span className="mono">{t.name}</span>
-                    </label>
-                    <span style={{ color: "var(--text-muted)", fontSize: 12 }}>{t.column_count} 列</span>
+                      <span style={{ color: "var(--text-muted)", fontSize: 12, flexShrink: 0 }}>
+                        {t.column_count} 列
+                      </span>
+                    </button>
                   </div>
                 );
               })

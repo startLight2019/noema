@@ -340,6 +340,11 @@ button.brand-sub:hover {
   margin-bottom: 12px;
 }
 
+.turn-header > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
 .turn-question {
   font-size: 15px;
   font-weight: 600;
@@ -692,9 +697,13 @@ button.brand-sub:hover {
   cursor: pointer;
 }
 
-.mention-item:hover,
-.mention-item.selected {
+.mention-item:hover {
   background: var(--surface-subtle);
+}
+
+.mention-item.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .composer-box {
@@ -1120,6 +1129,12 @@ button.brand-sub:hover {
     gap: 8px;
   }
 
+  .topbar-actions {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
   .nav-tabs {
     order: 3;
     width: 100%;
@@ -1145,12 +1160,19 @@ button.brand-sub:hover {
   }
 
   .topbar-actions {
+    width: 100%;
+    flex-shrink: 1;
     flex-wrap: wrap;
+    min-width: 0;
     gap: 6px;
   }
 
+  .topbar-actions .pill {
+    min-width: 0;
+  }
+
   .topbar-actions .pill select {
-    max-width: 125px;
+    max-width: 118px;
   }
 
   .main-container,
@@ -1184,6 +1206,11 @@ button.brand-sub:hover {
 
   .turn-card {
     padding: 14px;
+  }
+
+  .turn-header > div {
+    flex-wrap: wrap !important;
+    flex-shrink: 1 !important;
   }
 
   .composer-dock {
@@ -1378,4 +1405,97 @@ button.brand-sub:hover {
     width: auto;
     padding: 5px 10px;
   }
+}
+
+/* ---- Phase 3 accessibility & table popover helpers ---- */
+.th-sort-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.glossary-tip-btn {
+  margin-left: 5px;
+  border: none;
+  border-bottom: 1px dotted var(--governed);
+  background: transparent;
+  color: var(--governed);
+  font-size: 12px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.glossary-tip-popover {
+  position: relative;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--governed) 40%, var(--border));
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.session-row {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 8px 10px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.session-row.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.session-select-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.table-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.table-pick-row.active {
+  background: var(--surface-subtle);
+}
+
+.table-preview-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
 }

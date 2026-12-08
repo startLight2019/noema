@@ -7,6 +7,17 @@ interface Props {
   onChange: (next: QueryContract) => void;
 }
 
+const OP_LABELS: Record<string, string> = {
+  eq: "=",
+  neq: "≠",
+  gt: ">",
+  gte: "≥",
+  lt: "<",
+  lte: "≤",
+  in: "属于",
+  like: "包含",
+};
+
 export function QueryPills({ contract, dataset, onChange }: Props) {
   const activeMetric = contract.metrics[0] ?? dataset.metrics[0]?.name ?? "";
   const activeDim = contract.dimensions[0] ?? "";
@@ -113,25 +124,35 @@ export function QueryPills({ contract, dataset, onChange }: Props) {
         </span>
       )}
 
-      {contract.filters.map((f, idx) => (
-        <span key={`${f.field}-${idx}`} className="pill">
-          <span className="mono">
-            {f.field} {f.op} {JSON.stringify(f.value)}
+      {contract.filters.map((f, idx) => {
+        const fieldLabel =
+          dataset.dimensions.find((d) => d.name === f.field)?.aliases[0] ||
+          dataset.metrics.find((m) => m.name === f.field)?.label ||
+          f.field;
+        const opLabel = OP_LABELS[f.op] || f.op;
+        const valText = Array.isArray(f.value) ? f.value.join("、") : String(f.value ?? "");
+        return (
+          <span key={`${f.field}-${idx}`} className="pill">
+            <span>
+              {fieldLabel} {opLabel} {valText}
+            </span>
+            <button
+              type="button"
+              className="pill-remove"
+              title="移除筛选"
+              aria-label={`移除筛选 ${fieldLabel}`}
+              onClick={() =>
+                onChange({
+                  ...contract,
+                  filters: contract.filters.filter((_, i) => i !== idx),
+                })
+              }
+            >
+              ×
+            </button>
           </span>
-          <button
-            className="pill-remove"
-            title="移除筛选"
-            onClick={() =>
-              onChange({
-                ...contract,
-                filters: contract.filters.filter((_, i) => i !== idx),
-              })
-            }
-          >
-            ×
-          </button>
-        </span>
-      ))}
+        );
+      })}
 
       <label className="pill">
         <span style={{ color: "var(--text-muted)" }}>条数</span>

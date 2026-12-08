@@ -40,7 +40,13 @@ export function EvidenceDrawer({ turn, sessionId, onClose, onFeedbackSaved }: Pr
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+      <aside
+        className="drawer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={err ? "异常诊断与排查抽屉" : "审计与证据抽屉"}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 style={{ margin: 0, fontFamily: "var(--font-display)" }}>
             {err ? "异常诊断与排查抽屉" : "审计与证据抽屉"}

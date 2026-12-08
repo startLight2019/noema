@@ -29,7 +29,13 @@ export function SessionSidebar({
 
   return (
     <div className="history-backdrop" onClick={onClose}>
-      <aside className="history-drawer" onClick={(e) => e.stopPropagation()}>
+      <aside
+        className="history-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="历史对话与常用收藏"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div
           style={{
             display: "flex",
@@ -64,48 +70,39 @@ export function SessionSidebar({
             sessions.map((s) => {
               const active = s.id === activeSessionId;
               return (
-                <div
-                  key={s.id}
-                  onClick={() => {
-                    onSelectSession(s.id);
-                    onClose();
-                  }}
-                  style={{
-                    border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
-                    background: active ? "var(--accent-soft)" : "var(--bg)",
-                    borderRadius: 10,
-                    padding: "9px 11px",
-                    cursor: "pointer",
-                  }}
-                >
+                <div key={s.id} className={`session-row ${active ? "active" : ""}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: active ? 600 : 500,
-                        lineHeight: 1.4,
-                        flex: 1,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        display: "-webkit-box",
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: "vertical",
+                    <button
+                      type="button"
+                      className="session-select-btn"
+                      onClick={() => {
+                        onSelectSession(s.id);
+                        onClose();
                       }}
                     >
-                      {s.is_pinned && (
-                        <Pin size={11} style={{ marginRight: 4, verticalAlign: "-1px", color: "var(--accent)" }} />
-                      )}
-                      {s.title}
-                    </span>
+                      <span
+                        style={{
+                          fontWeight: active ? 600 : 500,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                        }}
+                      >
+                        {s.is_pinned && (
+                          <Pin size={11} style={{ marginRight: 4, verticalAlign: "-1px", color: "var(--accent)" }} />
+                        )}
+                        {s.title}
+                      </span>
+                    </button>
                     <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="pill-remove"
+                        aria-label={s.is_pinned ? `取消收藏 ${s.title}` : `收藏置顶 ${s.title}`}
                         title={s.is_pinned ? "取消收藏置顶" : "收藏置顶"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onTogglePin(s.id, !s.is_pinned);
-                        }}
+                        onClick={() => onTogglePin(s.id, !s.is_pinned)}
                       >
                         <Star
                           size={13}
@@ -116,11 +113,9 @@ export function SessionSidebar({
                       <button
                         type="button"
                         className="pill-remove"
+                        aria-label={`删除对话 ${s.title}`}
                         title="删除会话"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPendingDeleteSession(s);
-                        }}
+                        onClick={() => setPendingDeleteSession(s)}
                       >
                         <Trash2 size={13} />
                       </button>
