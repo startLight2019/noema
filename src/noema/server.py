@@ -16,13 +16,11 @@ from fastapi import FastAPI
 
 from noema.adapters.auth_jwt import build_runtime_auth
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
-from noema.adapters.interfaces import AuditSink, discover_plugins
 from noema.adapters.storage import (
-    SqliteAuditStore,
     SqliteBoardStore,
     SqliteDatasourceStore,
     SqliteGovernanceStore,
-    SqliteSessionStore,
+    build_runtime_persistence,
 )
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.llm_store import SqliteLlmStore
@@ -246,14 +244,7 @@ def build_runtime_app(
         )
     board_store = SqliteBoardStore(str(active_dir / "noema_board.db"))
     role_store = SqliteRoleAuthStore(str(active_dir / "noema_roles.db"), domain=domain)
-    session_store = SqliteSessionStore(str(active_dir / "noema_sessions.db"))
-    audit_plugins = discover_plugins("noema.audit_sinks")
-    audit_plugin = os.environ.get("NOEMA_AUDIT_PLUGIN", "").strip()
-    audit_store: AuditSink = (
-        audit_plugins[audit_plugin]()
-        if audit_plugin and audit_plugin in audit_plugins
-        else SqliteAuditStore(str(active_dir / "noema_audit.db"))
-    )
+    session_store, audit_store, persistence_backend = build_runtime_persistence(active_dir)
     auth_provider, auth_mode = build_runtime_auth(role_store)
     ds_names = set(domain.dataset_map().keys())
     if not any(r.dataset in ds_names for r in board_store.list_rules()):
@@ -261,8 +252,8 @@ def build_runtime_app(
         if preset_rule is not None:
             board_store.save_rule(preset_rule)
     logging.getLogger("noema.server").info(
-        "[BOOT] 加载完成 domain=%s datasets=%d datasource=%s(%s) llm=%s(%s) auth=%s",
-        domain.domain, len(domain.datasets), datasource_label, adapter.dialect, llm_mode, active_model, auth_mode,
+        "[BOOT] 加载完成 domain=%s datasets=%d datasource=%s(%s) llm=%s(%s) auth=%s persistence=%s",
+        domain.domain, len(domain.datasets), datasource_label, adapter.dialect, llm_mode, active_model, auth_mode, persistence_backend,
     )
     return create_app(
         orchestrator=orchestrator, domain=domain, adapter=adapter, auth_provider=auth_provider,

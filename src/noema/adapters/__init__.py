@@ -5,6 +5,7 @@ from noema.adapters.interfaces import (
     AuthProvider,
     DatasourceAdapter,
     SemanticLoader,
+    SessionStore,
     discover_plugins,
 )
 
@@ -13,5 +14,6 @@ __all__ = [
     "AuthProvider",
     "DatasourceAdapter",
     "SemanticLoader",
+    "SessionStore",
     "discover_plugins",
 ]

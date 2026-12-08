@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from noema.adapters.auth_jwt import CompositeAuthProvider
-from noema.adapters.interfaces import AuditSink, AuthProvider
+from noema.adapters.interfaces import AuditSink, AuthProvider, SessionStore
 from noema.adapters.storage.audit_store import SqliteAuditStore
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
@@ -83,7 +83,7 @@ def create_app(
     datasource_store: SqliteDatasourceStore | None = None,
     llm_store: SqliteLlmStore | None = None,
     env_llm_configs: dict[str, tuple[str, str]] | None = None,
-    session_store: SqliteSessionStore | None = None,
+    session_store: SessionStore | None = None,
     audit_store: AuditSink | None = None,
     auth_mode: Literal["dev", "jwt"] = "dev",
     jwt_secret: str | None = None,

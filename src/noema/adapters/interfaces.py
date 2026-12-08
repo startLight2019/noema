@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from importlib.metadata import entry_points
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from noema.core.models import Dialect, SemanticDomain, UserContext
 
@@ -40,6 +40,20 @@ class AuditSink(ABC):
     @abstractmethod
     def record(self, event: Mapping[str, Any]) -> None:
         """Write an immutable audit event."""
+
+
+@runtime_checkable
+class SessionStore(Protocol):
+    """Protocol implemented by SQLite and PostgreSQL conversation session stores."""
+
+    def save_turn(self, session_id: str, question: str, turn: Any) -> None: ...
+    def update_session_state(self, session_id: str, state: Any) -> None: ...
+    def list_sessions(self, limit: int = 50) -> list[Any]: ...
+    def get_session_detail(self, session_id: str) -> tuple[Any, Any, list[Any]] | None: ...
+    def update_session(
+        self, session_id: str, *, title: str | None = None, is_pinned: bool | None = None
+    ) -> Any: ...
+    def delete_session(self, session_id: str) -> bool: ...
 
 
 def discover_plugins(group: str) -> dict[str, Any]:

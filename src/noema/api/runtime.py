@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from noema.adapters.interfaces import AuditSink
+from noema.adapters.interfaces import AuditSink, SessionStore
 from noema.adapters.storage.audit_store import SqliteAuditStore
 from noema.adapters.storage.auth_store import SqliteRoleAuthStore
 from noema.adapters.storage.board_store import SqliteBoardStore
@@ -45,7 +45,7 @@ class RuntimeHolder:
     datasource_store: SqliteDatasourceStore = field(default_factory=SqliteDatasourceStore)
     llm_store: SqliteLlmStore = field(default_factory=SqliteLlmStore)
     env_llm_configs: dict[str, tuple[str, str]] = field(default_factory=dict)
-    session_store: SqliteSessionStore = field(default_factory=SqliteSessionStore)
+    session_store: SessionStore = field(default_factory=SqliteSessionStore)
     audit_store: AuditSink = field(default_factory=SqliteAuditStore)
     auth_mode: Literal["dev", "jwt"] = "dev"
     jwt_secret: str = ""

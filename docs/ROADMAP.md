@@ -21,7 +21,7 @@
 | 嵌入分发能力 | SQLBot 靠「嵌入一切」（iframe/n8n/Dify）铺量决定生态位 | ✅ 受限 Embed JWT（禁探索 SQL/收敛数据集/Origin 校验）+ `routes_embed.py`（`/api/v1/embed/tokens`、`/embed.js`）+ `/embed` 精简会话页与治理台生成器 |
 | 可选向量检索后端 | Spider 2.0 头号错误是 schema linking（27.6%）；单域 10 表够用、百表吃力 | ✅ `core/retrieval.py`（`TextRetriever`/`EmbeddingRetriever`/百表 `select_relevant_datasets`）+ `adapters/vector_retriever.py`（`noema.retrievers` `entry_points`：默认零依赖词法，按需挂 `openai_embedding`） |
 | 数据就绪时间透出 | 竞品普遍显示「数据更新至 X 时 X 分」，可控性卖点一部分 | ✅ `GET /api/v1/datasource/freshness`：经合规网关探测各数据集物理 MAX(time)（TTL 300s 缓存，逻辑时间字段→物理列映射），`tests/test_observability_freshness.py` |
-| PG 持久化后端（AuditSink / SessionStore 优先） | 审计与会话丢不起；SQLite 无法多副本部署与备份 | 复用 SQLAlchemy，先做 audit + session 两个 store 的 PG 实现，其余 store 保持 SQLite |
+| PG 持久化后端（AuditSink / SessionStore 优先） | 审计与会话丢不起；SQLite 无法多副本部署与备份 | ✅ `pg_audit_store.py` + `pg_session_store.py` + `storage/factory.py`（SQLAlchemy 实现、预留 `workspace_id` 列与复合索引，设 `NOEMA_PG_DSN` 自动切换） |
 | OIDC / OAuth2 登录集成 | `AuthProvider` 扩展点已留，企业客户第一诉求是接 SSO；同时补 JWT refresh + 密钥轮换 | ✅ `adapters/auth_oidc.py`（`noema.auth_providers` `entry_points`、JWKS 缓存/轮换、角色映射）+ `auth_jwt.py`（`fallback_secrets` 密钥轮换、`/api/v1/auth/refresh`） |
 | 可观测性 | 生产排障无据可查：缺 metrics / traces / 审计外发 | ✅ Prometheus `/metrics`（零依赖自研：请求数、耗时累计、限流拒绝数），AuditSink HTTP/SIEM 转发与 LLM token 计量待后续 |
 | 多租户（workspace）schema 预研 | M5 目标，需提前确认是否会推翻 session/board 表结构 | ✅ 预研定稿见 [MULTI_TENANT_RFC.md](MULTI_TENANT_RFC.md)：13 张表逐一评估、平滑加列方案与安全边界 |
