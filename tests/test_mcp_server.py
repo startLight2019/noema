@@ -128,7 +128,11 @@ def test_mcp_server_all_tools_resources_rls_and_audit(tmp_path: Path) -> None:
     assert {"mcp:run_contract", "mcp:ask_data", "mcp:investigate_why"} <= actions
 
 
-def test_mcp_server_blocks_unauthorized_contract_and_builds_runtime(tmp_path: Path) -> None:
+def test_mcp_server_blocks_unauthorized_contract_and_builds_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("NOEMA_DOMAIN_YAML", "NOEMA_DATASOURCE_URL", "NOEMA_MODE", "NOEMA_MCP_ROLE"):
+        monkeypatch.delenv(var, raising=False)
     domain = load_semantic_domain(_DEMO_YAML)
     adapter = SqliteDemoAdapter(tmp_path / "demo.db")
     audit = SqliteAuditStore(str(tmp_path / "audit.db"))
@@ -154,12 +158,19 @@ def test_mcp_server_blocks_unauthorized_contract_and_builds_runtime(tmp_path: Pa
     assert events and events[0].status == "denied"
 
     # Runtime CLI assembler picks least-privilege role by default without crashing
-    runtime_srv = build_runtime_mcp_server(data_dir=tmp_path / "rt")
+    missing_env = tmp_path / ".missing.env"
+    demo_srv = build_runtime_mcp_server(
+        data_dir=tmp_path / "rt-demo", env_path=missing_env, workspace_mode="demo"
+    )
+    clean_srv = build_runtime_mcp_server(data_dir=tmp_path / "rt-clean", env_path=missing_env)
 
     async def _check_runtime():
-        info = await runtime_srv.read_resource("noema://domain/info")
-        return json.loads(info[0].content)
+        demo_info = await demo_srv.read_resource("noema://domain/info")
+        clean_info = await clean_srv.read_resource("noema://domain/info")
+        return json.loads(demo_info[0].content), json.loads(clean_info[0].content)
 
-    rt_info = asyncio.run(_check_runtime())
-    assert rt_info["roles"] == ["REGIONAL_ANALYST"]
-    assert rt_info["allow_exploratory_sql"] is False
+    rt_demo, rt_clean = asyncio.run(_check_runtime())
+    assert rt_demo["roles"] == ["REGIONAL_ANALYST"]
+    assert rt_demo["allow_exploratory_sql"] is False
+    assert rt_clean["roles"] == ["GUEST_VIEWER"]
+    assert rt_clean["allow_exploratory_sql"] is False

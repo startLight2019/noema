@@ -166,9 +166,8 @@ def test_prompts_inject_current_date_and_sanitize_url() -> None:
     assert UserContext(user_id="u1").user_id == "u1"
 
 
-def test_fresh_supply_domain_and_presets_load_cleanly() -> None:
-    from noema.core.compiler import compile_governed
-    from noema.core.models import QueryContract
+def test_demo_and_empty_domain_presets_load_cleanly() -> None:
+    from noema.core.models import DimensionDef, MetricDef, SemanticDataset, SemanticDomain
     from noema.demo_presets import (
         build_default_knowledge,
         default_pulse_rule,
@@ -176,27 +175,38 @@ def test_fresh_supply_domain_and_presets_load_cleanly() -> None:
     )
 
     root = Path(__file__).resolve().parents[1]
-    domain_path = root / "examples" / "fresh_supply" / "supply_domain.yaml"
-    domain = load_semantic_domain(domain_path)
-    assert domain.domain == "fresh_supply"
-    assert "sale_detail" in domain.dataset_map()
+    demo_path = root / "examples" / "demo" / "sales_domain.yaml"
+    demo_domain = load_semantic_domain(demo_path)
+    demo_k = build_default_knowledge(demo_domain)
+    assert len(demo_k.trusted_assets) == 2
+    assert len(demo_k.golden_examples) == 2
+    demo_rule = default_pulse_rule(demo_domain)
+    assert demo_rule is not None and demo_rule.dataset == "sales_order"
+    glossary = resolve_glossary_files(demo_path)
+    assert glossary and glossary[0].parent.name == "demo"
 
-    knowledge = build_default_knowledge(domain)
-    assert len(knowledge.trusted_assets) == 3
-    rule = default_pulse_rule(domain)
-    assert rule is not None and rule.dataset == "sale_detail"
-    glossary = resolve_glossary_files(domain_path, root / "examples" / "demo" / "business_glossary.md")
-    assert glossary and glossary[0].parent.name == "fresh_supply"
+    # Empty workspace returns empty knowledge and no default pulse rule
+    empty_domain = SemanticDomain(version=1, domain="workspace", datasets=())
+    empty_k = build_default_knowledge(empty_domain)
+    assert empty_k.trusted_assets == ()
+    assert empty_k.golden_examples == ()
+    assert default_pulse_rule(empty_domain) is None
 
-    compiled = compile_governed(
-        QueryContract(
-            dataset="sale_detail",
-            metrics=("sale_amt", "gross_margin_rate"),
-            dimensions=("region",),
+    # Custom domain gets one generic overview asset and no hardcoded sales pulse rule
+    custom_domain = SemanticDomain(
+        version=1,
+        domain="orders_bi",
+        datasets=(
+            SemanticDataset(
+                name="orders",
+                datasource="prod_pg",
+                table="orders",
+                dimensions=(DimensionDef(name="city", column="city", type="string"),),
+                metrics=(MetricDef(name="amount", label="订单金额", expression="SUM(amount)"),),
+            ),
         ),
-        domain,
-        UserContext(user_id="tester", roles=("ADMIN",)),
-        dialect="mysql",
     )
-    assert "ads_sale_detail" in compiled.sql
-    assert "NULLIF(SUM(sale_amt), 0)" in compiled.sql
+    custom_k = build_default_knowledge(custom_domain)
+    assert len(custom_k.trusted_assets) == 1
+    assert custom_k.trusted_assets[0].contract.dataset == "orders"
+    assert default_pulse_rule(custom_domain) is None

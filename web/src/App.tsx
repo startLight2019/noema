@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Command, Compass, Database, Download, FileText, HelpCircle, Moon, PanelLeft, Pin, RotateCcw, ShieldCheck, SlidersHorizontal, Square, Sun } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Command, Compass, Database, Download, FileText, HelpCircle, Moon, PanelLeft, Pin, Play, RotateCcw, ShieldCheck, SlidersHorizontal, Square, Sun } from "lucide-react";
 import {
   deleteSessionRecord,
+  disableDemoWorkspace,
+  enableDemoWorkspace,
   executeContractDirect,
   exportResultXlsx,
   fetchDatasourceFreshness,
@@ -11,13 +13,16 @@ import {
   fetchSessionDetail,
   fetchSessions,
   fetchTrustedAssets,
+  fetchWorkspaceStatus,
   pinBoardCard,
+  resetDemoWorkspace,
   setActiveUserRole,
   streamNaturalQuery,
   switchActiveModel,
   updateSessionMeta,
   type DatasourceFreshnessItem,
   type ModelsState,
+  type WorkspaceStatus,
 } from "./api";
 import { AgentTimeline } from "./components/AgentTimeline";
 import { AuditLogView } from "./components/AuditLogView";
@@ -78,18 +83,13 @@ const DEFAULT_STARTERS = [
   "大客户3月和4月的客单价趋势",
 ];
 
-const FRESH_SUPPLY_STARTERS = [
-  "各大区销售额与毛利总览",
-  "按月看2026年含税销售额和毛利率趋势",
-  "各商品大类的销售额和毛利率",
-  "看看上个月各业务类型的含税销售额",
-];
-
-function buildDynamicStarters(domain: SemanticDomainMeta | null): string[] {
-  if (!domain || domain.domain === "sales" || domain.domain === "sales_demo") return DEFAULT_STARTERS;
-  if (domain.domain === "fresh_supply") return FRESH_SUPPLY_STARTERS;
+function buildDynamicStarters(domain: SemanticDomainMeta | null, isDemoWorkspace: boolean): string[] {
+  if (!domain || domain.datasets.length === 0) return [];
+  if (isDemoWorkspace || domain.domain === "sales" || domain.domain === "sales_demo") {
+    return DEFAULT_STARTERS;
+  }
   const ds = domain.datasets[0];
-  if (!ds || ds.metrics.length === 0) return DEFAULT_STARTERS;
+  if (!ds || ds.metrics.length === 0) return [];
   const m1 = ds.metrics[0].label || ds.metrics[0].name;
   const m2 = ds.metrics[1]?.label || ds.metrics[1]?.name;
   const dims = ds.dimensions.filter((d) => d.name !== ds.default_time_field);
@@ -104,10 +104,14 @@ function buildDynamicStarters(domain: SemanticDomainMeta | null): string[] {
   return Array.from(new Set(out)).slice(0, 4);
 }
 
-function formatDomainDisplay(domain: SemanticDomainMeta | null): string {
+function formatDomainDisplay(
+  domain: SemanticDomainMeta | null,
+  workspaceStatus: WorkspaceStatus | null,
+): string {
+  if (workspaceStatus?.workspace_mode === "demo") return "销售演示沙箱";
   if (!domain) return "加载中";
-  if (domain.domain === "sales" || domain.domain === "sales_demo") return "演示工作区";
-  if (domain.domain === "fresh_supply") return "生鲜供应链";
+  if (domain.datasets.length === 0) return "空白工作区";
+  if (domain.domain === "sales" || domain.domain === "sales_demo") return "销售演示沙箱";
   return domain.domain;
 }
 
@@ -212,6 +216,8 @@ export function App() {
   const [studioMounted, setStudioMounted] = useState(false);
   const [studioBusyLabel, setStudioBusyLabel] = useState<string | null>(null);
   const [freshness, setFreshness] = useState<DatasourceFreshnessItem[]>([]);
+  const [workspaceStatus, setWorkspaceStatus] = useState<WorkspaceStatus | null>(null);
+  const [workspaceSwitching, setWorkspaceSwitching] = useState(false);
   const [domainSummaryOpen, setDomainSummaryOpen] = useState(false);
   const [whyPrefill, setWhyPrefill] = useState<WhyPrefill | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -235,12 +241,80 @@ export function App() {
   };
 
   const loadMeta = () => {
+    fetchWorkspaceStatus().then(setWorkspaceStatus).catch(() => { });
     fetchDomainMetrics().then(setDomain).catch(() => { });
     fetchDatasourceFreshness().then(setFreshness).catch(() => { });
     fetchTrustedAssets().then(setAssets).catch(() => { });
     fetchModels().then(setModelsState).catch(() => { });
-    fetchRoles().then(setRoles).catch(() => { });
+    fetchRoles()
+      .then((list) => {
+        setRoles(list);
+        if (list.length > 0 && !list.some((r) => r.role_id === activeRole)) {
+          setActiveRole("ADMIN");
+          setActiveUserRole("ADMIN");
+        }
+      })
+      .catch(() => { });
     loadSessions();
+  };
+
+  const resetTransientWorkspaceUi = () => {
+    abortRef.current?.abort();
+    setTurns([]);
+    setDrawerTurnId(null);
+    setPinnedIds({});
+    setDomainSummaryOpen(false);
+    setActiveRole("ADMIN");
+    setActiveUserRole("ADMIN");
+    const nextId = `web-${Math.random().toString(36).slice(2, 8)}`;
+    setSessionId(nextId);
+    localStorage.setItem("noema_active_session", nextId);
+  };
+
+  const handleEnableDemo = async () => {
+    setWorkspaceSwitching(true);
+    try {
+      const status = await enableDemoWorkspace();
+      setWorkspaceStatus(status);
+      resetTransientWorkspaceUi();
+      setTab("ask");
+      loadMeta();
+      notifyToast({ ok: true, text: "已开启隔离演示沙箱（内置销售样例库），可随时退出。" });
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "启用演示沙箱失败" });
+    } finally {
+      setWorkspaceSwitching(false);
+    }
+  };
+
+  const handleDisableDemo = async () => {
+    setWorkspaceSwitching(true);
+    try {
+      const status = await disableDemoWorkspace();
+      setWorkspaceStatus(status);
+      resetTransientWorkspaceUi();
+      loadMeta();
+      notifyToast({ ok: true, text: "已退出演示沙箱，回到您的纯净工作区。" });
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "退出演示失败" });
+    } finally {
+      setWorkspaceSwitching(false);
+    }
+  };
+
+  const handleResetDemo = async () => {
+    setWorkspaceSwitching(true);
+    try {
+      const status = await resetDemoWorkspace();
+      setWorkspaceStatus(status);
+      resetTransientWorkspaceUi();
+      loadMeta();
+      notifyToast({ ok: true, text: "演示沙箱已重置为初始状态。" });
+    } catch (err) {
+      notifyToast({ ok: false, text: err instanceof Error ? err.message : "重置演示失败" });
+    } finally {
+      setWorkspaceSwitching(false);
+    }
   };
 
   const handleSelectSession = async (targetId: string) => {
@@ -285,6 +359,7 @@ export function App() {
 
   useEffect(() => {
     localStorage.setItem("noema_active_session", sessionId);
+    fetchWorkspaceStatus().then(setWorkspaceStatus).catch(() => { });
     fetchDomainMetrics().then(setDomain).catch(() => { });
     fetchDatasourceFreshness().then(setFreshness).catch(() => { });
     fetchTrustedAssets().then(setAssets).catch(() => { });
@@ -640,9 +715,12 @@ export function App() {
 
   const activeDrawerTurn = turns.find((t) => t.id === drawerTurnId) || null;
   const primaryDataset = domain?.datasets[0];
-  const starters = buildDynamicStarters(domain);
+  const isDemoWorkspace = workspaceStatus?.workspace_mode === "demo";
+  const isWorkspaceEmpty = !domain || domain.datasets.length === 0;
+  const starters = buildDynamicStarters(domain, isDemoWorkspace);
   const isAdmin = modelsState.auth_mode === "jwt" || activeRole === "ADMIN";
   const activeRoleObj = roles.find((r) => r.role_id === activeRole);
+  const hasRestrictedRole = roles.some((r) => r.role_id === "REGIONAL_ANALYST");
   const roleShortLabel =
     modelsState.auth_mode === "jwt"
       ? "JWT 鉴权"
@@ -650,10 +728,17 @@ export function App() {
         ? "管理员"
         : activeRoleObj?.display_name.split("（")[0].split(" (")[0] || activeRole;
   const modelShortLabel =
-    modelsState.mode === "llm" ? modelsState.active_model : "演示模式";
+    modelsState.mode === "llm"
+      ? modelsState.active_model
+      : isDemoWorkspace
+        ? "演示规划器"
+        : "未配置模型";
   const totalMetrics = domain?.datasets.reduce((acc, ds) => acc + ds.metrics.length, 0) ?? 0;
   const totalDims = domain?.datasets.reduce((acc, ds) => acc + ds.dimensions.length, 0) ?? 0;
   const latestFreshness = freshness.find((f) => f.latest_ts)?.latest_ts || null;
+  const hasDatasource = workspaceStatus ? workspaceStatus.has_datasource : Boolean(modelsState.datasource);
+  const hasSemanticModel = workspaceStatus ? workspaceStatus.has_semantic_model : !isWorkspaceEmpty;
+  const hasLlm = workspaceStatus ? workspaceStatus.has_llm : modelsState.mode === "llm";
   const isAsking = turns.some((t) => t.loading);
   const useDockedWorkbench = tab === "ask" && isDesktopWide;
   useEffect(() => {
@@ -709,20 +794,20 @@ export function App() {
             <button
               type="button"
               className="brand-sub"
-              title={`点击前往数据接入与建模 · ${domain?.domain || "loading"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+              title={`点击前往数据接入与建模 · ${domain?.domain || "workspace"}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
               onClick={() => {
                 setTab("admin");
                 setAdminSubTab("studio");
               }}
             >
-              格物问数 · {formatDomainDisplay(domain)}
+              格物问数 · {formatDomainDisplay(domain, workspaceStatus)}
             </button>
           ) : (
             <span
               className="brand-sub"
-              title={`格物问数 · ${formatDomainDisplay(domain)}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
+              title={`格物问数 · ${formatDomainDisplay(domain, workspaceStatus)}${modelsState.datasource ? ` · ${modelsState.datasource}` : ""}`}
             >
-              格物问数 · {formatDomainDisplay(domain)}
+              格物问数 · {formatDomainDisplay(domain, workspaceStatus)}
             </span>
           )}
         </div>
@@ -849,7 +934,9 @@ export function App() {
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      当前运行于零依赖「规则演示规划器」
+                      {isDemoWorkspace
+                        ? "当前运行于内置「演示规划器」（仅支持演示沙箱）"
+                        : "当前尚未配置推理大模型，接入自有库前请先配置。"}
                     </span>
                     {isAdmin && (
                       <button
@@ -868,12 +955,32 @@ export function App() {
                   </div>
                 )}
 
-                <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6 }}>
                   <button
                     type="button"
                     className="icon-btn"
                     style={{
-                      flex: 1,
+                      justifyContent: "center",
+                      borderColor: isDemoWorkspace ? "var(--accent)" : "var(--governed)",
+                      color: isDemoWorkspace ? "var(--accent)" : "var(--governed)",
+                    }}
+                    disabled={workspaceSwitching}
+                    onClick={() => {
+                      setEnvMenuOpen(false);
+                      if (isDemoWorkspace) {
+                        handleDisableDemo();
+                      } else {
+                        handleEnableDemo();
+                      }
+                    }}
+                  >
+                    <Play size={12} />
+                    {isDemoWorkspace ? "退出演示，回到我的工作区" : "一键试用演示沙箱"}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{
                       justifyContent: "center",
                       borderColor: guideOpen ? "var(--governed)" : undefined,
                       color: guideOpen ? "var(--governed)" : undefined,
@@ -897,6 +1004,32 @@ export function App() {
         </div>
       </header>
 
+      {isDemoWorkspace && (
+        <div className="demo-sandbox-banner" role="status">
+          <span>
+            当前处于<strong>隔离演示沙箱</strong>（内置销售样例库，不影响您的真实工作区与数据库配置）
+          </span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={workspaceSwitching}
+              onClick={handleResetDemo}
+            >
+              <RotateCcw size={12} /> 重置演示数据
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={workspaceSwitching}
+              onClick={handleDisableDemo}
+            >
+              退出演示，回到我的工作区
+            </button>
+          </div>
+        </div>
+      )}
+
       {modelsState.auth_mode !== "jwt" && activeRole !== "ADMIN" && (
         <div className="role-posture-banner" role="status">
           <span>
@@ -915,12 +1048,16 @@ export function App() {
             isAdmin={isAdmin}
             activeRole={activeRole}
             authMode={modelsState.auth_mode}
-            sampleQuestion={starters[0]}
+            hasRestrictedRole={hasRestrictedRole}
+            isDemoWorkspace={isDemoWorkspace}
+            isWorkspaceEmpty={isWorkspaceEmpty}
+            sampleQuestion={starters[0] || "各大区成交额"}
             onClose={() => setGuideOpen(false)}
             onTryAsk={(q) => {
               setTab("ask");
               runQuestion(q);
             }}
+            onEnableDemo={handleEnableDemo}
             onOpenBoard={() => setTab("board")}
             onOpenAdmin={(sub) => {
               setTab("admin");
@@ -932,7 +1069,179 @@ export function App() {
 
         const askBodyNode = (
           <>
-            {turns.length === 0 && (
+            {!isDemoWorkspace && !isWorkspaceEmpty && modelsState.mode !== "llm" && (
+              <div className="status-banner err" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <span>
+                  当前尚未配置推理大模型，自有数据库无法生成自然语言查询计划。请先前往「治理台 → 模型配置」接入 OpenAI 兼容模型。
+                </span>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => {
+                      setTab("admin");
+                      setAdminSubTab("models");
+                    }}
+                  >
+                    去配置大模型
+                  </button>
+                )}
+              </div>
+            )}
+
+            {turns.length === 0 && isWorkspaceEmpty && (
+              <section className="hero-empty">
+                <h1>言必有据，问数求真</h1>
+                <p>
+                  当前工作区干净无预设假数据。只需 3 步接入您的数据库与大模型即可开始可信问数，也可一键开启隔离演示沙箱先体验全流程。
+                </p>
+
+                <div className="setup-checklist">
+                  <div className={`setup-step-card ${hasLlm ? "ready" : ""}`}>
+                    <div>
+                      <div className="setup-step-head">
+                        <strong style={{ fontSize: 13.5 }}>1. 配置推理大模型</strong>
+                        {hasLlm ? (
+                          <span className="badge governed" style={{ cursor: "default" }}>
+                            <CheckCircle2 size={12} /> 已就绪
+                          </span>
+                        ) : (
+                          <span className="badge exploratory" style={{ cursor: "default" }}>
+                            待配置
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
+                        {hasLlm
+                          ? `当前活跃模型：${modelsState.active_model}`
+                          : "支持 DeepSeek、通义千问、OpenAI、Ollama 等任何兼容接口。"}
+                      </div>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          setTab("admin");
+                          setAdminSubTab("models");
+                        }}
+                      >
+                        {hasLlm ? "管理模型配置" : "去配置大模型"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className={`setup-step-card ${hasDatasource ? "ready" : ""}`}>
+                    <div>
+                      <div className="setup-step-head">
+                        <strong style={{ fontSize: 13.5 }}>2. 连接只读数据库</strong>
+                        {hasDatasource ? (
+                          <span className="badge governed" style={{ cursor: "default" }}>
+                            <CheckCircle2 size={12} /> 已连接
+                          </span>
+                        ) : (
+                          <span className="badge exploratory" style={{ cursor: "default" }}>
+                            未连接
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
+                        {hasDatasource
+                          ? `当前数据源：${workspaceStatus?.datasource || modelsState.datasource}`
+                          : "支持 MySQL、PostgreSQL 及达梦/金仓/Doris（JDBC Sidecar）。"}
+                      </div>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          setTab("admin");
+                          setAdminSubTab("studio");
+                        }}
+                      >
+                        {hasDatasource ? "调整接入表" : "去连接数据库"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className={`setup-step-card ${hasSemanticModel ? "ready" : ""}`}>
+                    <div>
+                      <div className="setup-step-head">
+                        <strong style={{ fontSize: 13.5 }}>3. AI 建模与发布</strong>
+                        {hasSemanticModel ? (
+                          <span className="badge governed" style={{ cursor: "default" }}>
+                            <CheckCircle2 size={12} /> 已发布
+                          </span>
+                        ) : (
+                          <span className="badge exploratory" style={{ cursor: "default" }}>
+                            待建模
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6, lineHeight: 1.55 }}>
+                        选中业务表并可选上传口径文档，一键生成受控语义模型并热发布。
+                      </div>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => {
+                          setTab("admin");
+                          setAdminSubTab("studio");
+                        }}
+                      >
+                        去生成语义模型
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 20, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="send-btn"
+                      style={{ padding: "8px 16px", fontSize: 13 }}
+                      onClick={() => {
+                        setTab("admin");
+                        setAdminSubTab("studio");
+                      }}
+                    >
+                      <Database size={13} style={{ marginRight: 6, verticalAlign: "-2px" }} />
+                      接入我的数据库与模型
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={workspaceSwitching}
+                    style={{
+                      padding: "8px 15px",
+                      borderColor: "var(--governed)",
+                      color: "var(--governed)",
+                      fontWeight: 600,
+                    }}
+                    onClick={handleEnableDemo}
+                  >
+                    <Play size={13} /> {workspaceSwitching ? "正在开启演示…" : "一键试用演示沙箱"}
+                  </button>
+                  {!guideOpen && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ padding: "8px 14px" }}
+                      onClick={() => setGuideOpen(true)}
+                    >
+                      <Compass size={13} /> 3 分钟上手引导
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {turns.length === 0 && !isWorkspaceEmpty && (
               <section className="hero-empty">
                 <h1>言必有据，问数求真</h1>
                 <p>
@@ -941,7 +1250,7 @@ export function App() {
                 </p>
                 <div className="workspace-posture-bar">
                   <span>
-                    语义域：<strong style={{ color: "var(--text)" }}>{formatDomainDisplay(domain)}</strong>
+                    语义域：<strong style={{ color: "var(--text)" }}>{formatDomainDisplay(domain, workspaceStatus)}</strong>
                   </span>
                   <button
                     type="button"
@@ -996,7 +1305,7 @@ export function App() {
                   <div style={{ marginTop: 18, display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
                     {isAdmin && (
                       <button
-                        className={domain && domain.datasets.length > 0 ? "icon-btn" : "send-btn"}
+                        className="icon-btn"
                         style={{ padding: "8px 16px", fontSize: 13 }}
                         onClick={() => {
                           setTab("admin");
@@ -1295,6 +1604,7 @@ export function App() {
                   id="ask-input"
                   name="ask_input"
                   value={input}
+                  disabled={isWorkspaceEmpty}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (mentionCandidates.length === 0) return;
@@ -1319,7 +1629,11 @@ export function App() {
                       }
                     }
                   }}
-                  placeholder="输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
+                  placeholder={
+                    isWorkspaceEmpty
+                      ? "请先接入数据库并发布语义模型，或点击上方「一键试用演示沙箱」体验…"
+                      : "输入业务问题（支持追问，输入 @ 联想治理指标，⌘K 唤起认证资产）…"
+                  }
                 />
                 {isAsking && (
                   <button
@@ -1330,7 +1644,7 @@ export function App() {
                     <Square size={12} /> 停止
                   </button>
                 )}
-                <button className="send-btn" type="submit" disabled={!input.trim() || isAsking}>
+                <button className="send-btn" type="submit" disabled={isWorkspaceEmpty || !input.trim() || isAsking}>
                   提问
                 </button>
               </form>
@@ -1385,13 +1699,32 @@ export function App() {
                 <BentoBoard
                   dataset={primaryDataset}
                   dark={dark}
+                  latestTs={latestFreshness}
+                  isDemoWorkspace={isDemoWorkspace}
+                  onGoStudio={() => {
+                    setTab("admin");
+                    setAdminSubTab("studio");
+                  }}
+                  onEnableDemo={handleEnableDemo}
                   onJumpToWhy={(prefill) => {
                     if (prefill) setWhyPrefill({ ...prefill, seq: Date.now() });
                     setTab("why");
                   }}
                 />
               )}
-              {tab === "why" && <WhyPanel dataset={primaryDataset} prefill={whyPrefill} />}
+              {tab === "why" && (
+                <WhyPanel
+                  dataset={primaryDataset}
+                  prefill={whyPrefill}
+                  latestTs={latestFreshness}
+                  isDemoWorkspace={isDemoWorkspace}
+                  onGoStudio={() => {
+                    setTab("admin");
+                    setAdminSubTab("studio");
+                  }}
+                  onEnableDemo={handleEnableDemo}
+                />
+              )}
               {isAdmin && (
                 <div style={{ display: tab === "admin" ? "block" : "none" }}>
                   <div className="admin-workspace">
@@ -1448,6 +1781,7 @@ export function App() {
                       {studioMounted && (
                         <div style={{ display: adminSubTab === "studio" ? "block" : "none" }}>
                           <StudioView
+                            isDemoWorkspace={isDemoWorkspace}
                             onPublished={loadMeta}
                             onGoAsk={() => setTab("ask")}
                             onGoPolicies={() => setAdminSubTab("policies")}

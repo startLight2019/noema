@@ -745,3 +745,64 @@ export async function issueEmbedToken(payload: {
   if (!res.ok) throw new Error(data.detail || "签发嵌入令牌失败");
   return data;
 }
+
+export interface WorkspaceStatus {
+  workspace_mode: "clean" | "demo";
+  has_datasource: boolean;
+  has_semantic_model: boolean;
+  has_llm: boolean;
+  domain: string;
+  datasource: string;
+  active_model: string;
+  llm_mode: "llm" | "demo";
+}
+
+export async function fetchWorkspaceStatus(): Promise<WorkspaceStatus> {
+  const res = await fetch("/api/v1/workspace/status");
+  if (!res.ok) throw new Error("获取工作区状态失败");
+  return res.json();
+}
+
+export async function enableDemoWorkspace(): Promise<WorkspaceStatus> {
+  const res = await fetch("/api/v1/workspace/demo/enable", { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "启用演示沙箱失败");
+  return data;
+}
+
+export async function disableDemoWorkspace(): Promise<WorkspaceStatus> {
+  const res = await fetch("/api/v1/workspace/demo/disable", { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "退出演示沙箱失败");
+  return data;
+}
+
+export async function resetDemoWorkspace(): Promise<WorkspaceStatus> {
+  const res = await fetch("/api/v1/workspace/demo/reset", { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "重置演示沙箱失败");
+  return data;
+}
+
+export function computeDefaultPeriods(datasetName?: string, latestTs?: string | null) {
+  if (datasetName === "sales_order") {
+    return {
+      baseStart: "2026-01-01",
+      baseEnd: "2026-02-28",
+      currStart: "2026-03-01",
+      currEnd: "2026-04-30",
+    };
+  }
+  const anchor = latestTs ? new Date(latestTs.slice(0, 10)) : new Date();
+  const valid = !Number.isNaN(anchor.getTime()) ? anchor : new Date();
+  const y = valid.getFullYear();
+  const m = valid.getMonth();
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return {
+    baseStart: fmt(new Date(y, m - 1, 1)),
+    baseEnd: fmt(new Date(y, m, 0)),
+    currStart: fmt(new Date(y, m, 1)),
+    currEnd: fmt(new Date(y, m + 1, 0)),
+  };
+}

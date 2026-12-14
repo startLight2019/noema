@@ -17,7 +17,7 @@ class NoemaClient:
 
     def __init__(
         self,
-        base_url: str = "http://127.0.0.1:8090",
+        base_url: str = "http://127.0.0.1:8088",
         *,
         api_token: str = "",
         timeout: float = 60.0,

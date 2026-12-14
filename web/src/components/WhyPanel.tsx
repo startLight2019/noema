@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, TrendingUp } from "lucide-react";
-import { runWhyInvestigation } from "../api";
+import { computeDefaultPeriods, runWhyInvestigation } from "../api";
 import type { DatasetMeta, WhyReport } from "../types";
 
 export interface WhyPrefill {
@@ -15,34 +15,47 @@ export interface WhyPrefill {
 export function WhyPanel({
   dataset,
   prefill,
+  latestTs,
+  isDemoWorkspace = false,
+  onGoStudio,
+  onEnableDemo,
 }: {
   dataset: DatasetMeta | undefined;
   prefill?: WhyPrefill | null;
+  latestTs?: string | null;
+  isDemoWorkspace?: boolean;
+  onGoStudio?: () => void;
+  onEnableDemo?: () => void;
 }) {
   const additiveMetrics = dataset?.metrics.filter((m) => m.additive) ?? [];
-  const isFreshSupply = dataset?.name === "sale_detail";
-  const [metric, setMetric] = useState(prefill?.metric || additiveMetrics[0]?.name || "gmv");
-  const [baseStart, setBaseStart] = useState(prefill?.baseStart || (isFreshSupply ? "2026-09-01" : "2026-01-01"));
-  const [baseEnd, setBaseEnd] = useState(prefill?.baseEnd || (isFreshSupply ? "2026-09-30" : "2026-02-28"));
-  const [currStart, setCurrStart] = useState(prefill?.currStart || (isFreshSupply ? "2026-10-01" : "2026-03-01"));
-  const [currEnd, setCurrEnd] = useState(prefill?.currEnd || (isFreshSupply ? "2026-10-31" : "2026-04-30"));
+  const defaults = computeDefaultPeriods(dataset?.name, latestTs);
+  const [metric, setMetric] = useState(prefill?.metric || additiveMetrics[0]?.name || "");
+  const [baseStart, setBaseStart] = useState(prefill?.baseStart || defaults.baseStart);
+  const [baseEnd, setBaseEnd] = useState(prefill?.baseEnd || defaults.baseEnd);
+  const [currStart, setCurrStart] = useState(prefill?.currStart || defaults.currStart);
+  const [currEnd, setCurrEnd] = useState(prefill?.currEnd || defaults.currEnd);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<WhyReport | null>(null);
 
   useEffect(() => {
-    if (!dataset) return;
+    if (!dataset) {
+      setReport(null);
+      setError(null);
+      return;
+    }
     const candidates = dataset.metrics.filter((m) => m.additive);
     if (candidates.length > 0 && !candidates.some((m) => m.name === metric)) {
       setMetric(candidates[0].name);
     }
-    if (dataset.name === "sale_detail" && !prefill) {
-      setBaseStart("2026-09-01");
-      setBaseEnd("2026-09-30");
-      setCurrStart("2026-10-01");
-      setCurrEnd("2026-10-31");
+    if (!prefill) {
+      const next = computeDefaultPeriods(dataset.name, latestTs);
+      setBaseStart(next.baseStart);
+      setBaseEnd(next.baseEnd);
+      setCurrStart(next.currStart);
+      setCurrEnd(next.currEnd);
     }
-  }, [dataset, metric, prefill]);
+  }, [dataset, metric, prefill, latestTs]);
 
   useEffect(() => {
     if (!prefill) return;
@@ -57,7 +70,31 @@ export function WhyPanel({
   }, [prefill?.seq]);
 
   if (!dataset) {
-    return <div className="turn-card">正在加载语义数据集…</div>;
+    return (
+      <div className="turn-card">
+        <h2 className="turn-question">多步“Why”根因调查引擎</h2>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "8px 0 14px", lineHeight: 1.6 }}>
+          当前工作区尚未发布业务语义模型，无法执行多维归因拆解。请先在「治理台 → 数据接入」完成数据库接入与建模发布，或先启用隔离演示沙箱体验。
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onGoStudio && (
+            <button type="button" className="send-btn" onClick={onGoStudio}>
+              前往数据接入与建模
+            </button>
+          )}
+          {!isDemoWorkspace && onEnableDemo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ borderColor: "var(--governed)", color: "var(--governed)", fontWeight: 600 }}
+              onClick={onEnableDemo}
+            >
+              一键试用演示沙箱
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const handleRun = async () => {

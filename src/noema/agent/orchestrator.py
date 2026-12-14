@@ -9,6 +9,7 @@ import httpx
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from noema.agent.demo_llm import RuleBasedDemoLlm
 from noema.agent.llm import LlmClient, LlmGatewayError, set_retry_observer
 from noema.agent.progress import Emit, ProgressReporter, stage_observer, summarize_contract
 from noema.agent.prompts import build_planner_prompts
@@ -84,6 +85,33 @@ class NoemaOrchestrator:
     ) -> TurnResult:
         prev = self.get_state(session_id)
         model_name = self._model_name()
+
+        if not domain.datasets or not getattr(adapter, "is_configured", True):
+            return build_error_turn(
+                session_id=session_id,
+                state=prev,
+                events=events,
+                exc=ContractValidationError(
+                    "当前工作区尚未接入业务数据与语义模型，请先前往「治理台 → 数据接入与建模」连接数据库并发布模型，或点击「一键试用演示沙箱」。"
+                ),
+                stage="workspace_unconfigured",
+                model=model_name,
+                dialect=adapter.dialect,
+                attempts=0,
+            )
+        if isinstance(self.llm, RuleBasedDemoLlm) and "sales_order" not in domain.dataset_map():
+            return build_error_turn(
+                session_id=session_id,
+                state=prev,
+                events=events,
+                exc=ContractValidationError(
+                    "当前尚未配置推理大模型，内置规则演示规划器仅支持销售演示沙箱；请前往「治理台 → 大模型配置」接入 OpenAI 兼容模型（如 DeepSeek / 通义千问 / OpenAI / Ollama）后再向自有数据库提问。"
+                ),
+                stage="llm_unconfigured",
+                model=model_name,
+                dialect=adapter.dialect,
+                attempts=0,
+            )
 
         prog.start("retrieve", "检索认证资产与黄金示例")
         asset = self.knowledge.match_trusted_asset(question)

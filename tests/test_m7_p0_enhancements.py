@@ -155,7 +155,7 @@ def test_datasource_store_encrypts_credentials_and_persists_across_restart(
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setenv("NOEMA_DOMAIN_YAML", str(root / "examples" / "demo" / "sales_domain.yaml"))
     monkeypatch.delenv("NOEMA_DATASOURCE_URL", raising=False)
-    app = build_runtime_app(data_dir=tmp_path)
+    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
     client = TestClient(app)
     profiles = client.get("/api/v1/studio/datasources").json()
     assert len(profiles) == 1
@@ -223,7 +223,7 @@ def test_custom_published_domain_persists_across_restart(
 
     monkeypatch.delenv("NOEMA_DOMAIN_YAML", raising=False)
     monkeypatch.delenv("NOEMA_DATASOURCE_URL", raising=False)
-    app = build_runtime_app(data_dir=tmp_path)
+    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
     client = TestClient(app)
     res = client.get("/api/v1/semantic/yaml")
     assert res.status_code == 200
@@ -235,12 +235,14 @@ def test_discover_databases_and_runtime_logs_endpoints(
 ) -> None:
     import noema.api.routes_studio_db as studio_db_mod
 
+    monkeypatch.delenv("NOEMA_DOMAIN_YAML", raising=False)
+    monkeypatch.delenv("NOEMA_DATASOURCE_URL", raising=False)
     monkeypatch.setattr(
         studio_db_mod,
         "list_server_databases",
         lambda **_kw: ["analytics_dw", "erp_prod"],
     )
-    app = build_runtime_app(data_dir=tmp_path)
+    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
     client = TestClient(app)
     resp = client.post(
         "/api/v1/studio/datasource/databases",

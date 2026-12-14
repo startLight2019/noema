@@ -232,9 +232,9 @@ def test_modeler_prunes_llm_extra_fields_and_preserves_dim_aliases() -> None:
                     "description": "测试领域",
                     "datasets": [
                         {
-                            "name": "ads_sale_detail",
+                            "name": "ads_retail_order",
                             "label": "表多余label",
-                            "table": "ads_sale_detail",
+                            "table": "ads_retail_order",
                             "description": "销售明细",
                             "dimensions": [
                                 {
@@ -268,7 +268,7 @@ def test_modeler_prunes_llm_extra_fields_and_preserves_dim_aliases() -> None:
             }
 
     tbl = TableSchema(
-        name="ads_sale_detail",
+        name="ads_retail_order",
         columns=(
             ColumnSchema(name="region_name", data_type="varchar(32)"),
             ColumnSchema(name="sale_amt", data_type="decimal(12,2)"),
@@ -277,10 +277,10 @@ def test_modeler_prunes_llm_extra_fields_and_preserves_dim_aliases() -> None:
     dom, yaml_txt, gl_md, san, audit, used_llm = generate_semantic_and_glossary_draft(
         llm=ExtraFieldsStubLlm(),  # type: ignore[arg-type]
         domain_name="stub_sales",
-        datasource_name="mysql_yolo",
+        datasource_name="mysql_retail",
         dialect="mysql",
         tables=[tbl],
-        samples_by_table={"ads_sale_detail": {"region_name": ["西南", "华东"]}},
+        samples_by_table={"ads_retail_order": {"region_name": ["西南", "华东"]}},
         raw_doc_text="含税销售额按 SUM(sale_amt) 口径。",
     )
     assert used_llm is True
@@ -290,7 +290,7 @@ def test_modeler_prunes_llm_extra_fields_and_preserves_dim_aliases() -> None:
     assert dim.type == "string"
     assert "所属大区" in dim.aliases
     assert "大区" in dim.aliases
-    assert "含税销售额" in gl_md and "ads_sale_detail" in yaml_txt
+    assert "含税销售额" in gl_md and "ads_retail_order" in yaml_txt
 
 
 def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
@@ -303,7 +303,7 @@ def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
                 "domain_description": "零售销售宽表域",
                 "datasets": [
                     {
-                        "name": "ads_sale_detail",
+                        "name": "ads_retail_order",
                         "description": "门店销售明细",
                         "dimension_aliases": {"region_name": ["所属大区", "区域"]},
                         "metric_patches": {
@@ -327,7 +327,7 @@ def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
             }
 
     tbl = TableSchema(
-        name="ads_sale_detail",
+        name="ads_retail_order",
         columns=(
             ColumnSchema(name="region_name", data_type="varchar(32)", comment="大区"),
             ColumnSchema(name="sale_amt", data_type="decimal(12,2)", comment="销售额"),
@@ -337,10 +337,10 @@ def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
     dom, yaml_txt, gl_md, san, audit, used_llm = generate_semantic_and_glossary_draft(
         llm=IncrementalPatchStubLlm(),  # type: ignore[arg-type]
         domain_name="retail_wide",
-        datasource_name="mysql_yolo",
+        datasource_name="mysql_retail",
         dialect="mysql",
         tables=[tbl],
-        samples_by_table={"ads_sale_detail": {"region_name": ["华东", "西南", "华北", "华南", "西北"]}},
+        samples_by_table={"ads_retail_order": {"region_name": ["华东", "西南", "华北", "华南", "西北"]}},
         raw_doc_text="毛利率=毛利额/含税销售额。",
     )
     assert used_llm is True
@@ -360,23 +360,23 @@ def test_modeler_applies_incremental_patch_fast_for_wide_tables() -> None:
 
 def test_smart_domain_naming_auto_and_manual_override() -> None:
     t1 = TableSchema(
-        name="ads_sale_detail",
+        name="ads_retail_order",
         columns=(ColumnSchema(name="sale_amt", data_type="decimal(12,2)"),),
     )
-    assert infer_domain_name([t1], "yolo-data") == "sale_detail"
+    assert infer_domain_name([t1], "retail_dw") == "retail_order"
 
     t2 = TableSchema(name="chat_sessions", columns=(ColumnSchema(name="id", data_type="bigint"),))
     t3 = TableSchema(name="chat_messages", columns=(ColumnSchema(name="id", data_type="bigint"),))
-    assert infer_domain_name([t2, t3], "yolo-data") == "chat_domain"
+    assert infer_domain_name([t2, t3], "retail_dw") == "chat_domain"
 
     class SmartNameLlm:
         def complete_json(self, system_prompt: str, user_prompt: str) -> dict:
-            return {"domain_name": "Fresh Retail Analytics!!", "domain_description": "生鲜零售分析域"}
+            return {"domain_name": "Fresh Retail Analytics!!", "domain_description": "零售分析域"}
 
     dom_auto, _, _, _, _, used_llm = generate_semantic_and_glossary_draft(
         llm=SmartNameLlm(),  # type: ignore[arg-type]
         domain_name="auto",
-        datasource_name="yolo-data",
+        datasource_name="retail_dw",
         dialect="mysql",
         tables=[t1],
         samples_by_table={},
@@ -388,7 +388,7 @@ def test_smart_domain_naming_auto_and_manual_override() -> None:
     dom_manual, _, _, _, _, _ = generate_semantic_and_glossary_draft(
         llm=SmartNameLlm(),  # type: ignore[arg-type]
         domain_name="my_fixed_domain",
-        datasource_name="yolo-data",
+        datasource_name="retail_dw",
         dialect="mysql",
         tables=[t1],
         samples_by_table={},

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 
@@ -18,9 +19,10 @@ def build_runtime_mcp_server(
     env_path: Path | None = None,
     role_id: str | None = None,
     user_id: str = "mcp_agent",
+    workspace_mode: Literal["clean", "demo"] | None = None,
 ) -> MCPServer:
     """Assemble an MCPServer wired to live Noema runtime, least-privilege role, and AuditSink."""
-    app = build_runtime_app(data_dir=data_dir, env_path=env_path)
+    app = build_runtime_app(data_dir=data_dir, env_path=env_path, workspace_mode=workspace_mode)
     holder = app.state.holder
 
     available_roles = {r.role_id for r in holder.role_store.list_roles()}

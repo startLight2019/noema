@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, Bell, Clock, RefreshCw, ShieldCheck, Table2, Trash2, TrendingUp } from "lucide-react";
 import {
+  computeDefaultPeriods,
   configurePulseScheduler,
   createPulseRule,
   deleteBoardCard,
@@ -20,10 +21,22 @@ import type { BoardCardLive, DatasetMeta, PulseAlertItem, PulseRuleItem, PulseSc
 interface Props {
   dataset: DatasetMeta | undefined;
   dark?: boolean;
+  latestTs?: string | null;
+  isDemoWorkspace?: boolean;
+  onGoStudio?: () => void;
+  onEnableDemo?: () => void;
   onJumpToWhy: (prefill?: Omit<WhyPrefill, "seq">) => void;
 }
 
-export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
+export function BentoBoard({
+  dataset,
+  dark = false,
+  latestTs,
+  isDemoWorkspace = false,
+  onGoStudio,
+  onEnableDemo,
+  onJumpToWhy,
+}: Props) {
   const [cards, setCards] = useState<BoardCardLive[]>([]);
   const [cardModes, setCardModes] = useState<Record<string, "chart" | "table">>({});
   const [rules, setRules] = useState<PulseRuleItem[]>([]);
@@ -34,15 +47,15 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
   const [runningPulse, setRunningPulse] = useState(false);
 
   const additiveMetrics = dataset?.metrics.filter((m) => m.additive) ?? dataset?.metrics ?? [];
-  const isFresh = dataset?.name === "sale_detail";
+  const defaults = computeDefaultPeriods(dataset?.name, latestTs);
   const [newRuleName, setNewRuleName] = useState("");
-  const [newMetric, setNewMetric] = useState(additiveMetrics[0]?.name || "gmv");
+  const [newMetric, setNewMetric] = useState(additiveMetrics[0]?.name || "");
   const [newThreshold, setNewThreshold] = useState("15");
   const [newDirection, setNewDirection] = useState<PulseRuleItem["direction"]>("any");
-  const [baseStart, setBaseStart] = useState(isFresh ? "2026-09-01" : "2026-01-01");
-  const [baseEnd, setBaseEnd] = useState(isFresh ? "2026-09-30" : "2026-02-28");
-  const [currStart, setCurrStart] = useState(isFresh ? "2026-10-01" : "2026-03-01");
-  const [currEnd, setCurrEnd] = useState(isFresh ? "2026-10-31" : "2026-04-30");
+  const [baseStart, setBaseStart] = useState(defaults.baseStart);
+  const [baseEnd, setBaseEnd] = useState(defaults.baseEnd);
+  const [currStart, setCurrStart] = useState(defaults.currStart);
+  const [currEnd, setCurrEnd] = useState(defaults.currEnd);
   const [webhookChannel, setWebhookChannel] = useState<"generic" | "wecom" | "feishu">("generic");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [pendingDeleteCard, setPendingDeleteCard] = useState<BoardCardLive | null>(null);
@@ -55,18 +68,12 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
     if (list.length > 0 && !list.some((m) => m.name === newMetric)) {
       setNewMetric(list[0].name);
     }
-    if (dataset.name === "sale_detail") {
-      setBaseStart("2026-09-01");
-      setBaseEnd("2026-09-30");
-      setCurrStart("2026-10-01");
-      setCurrEnd("2026-10-31");
-    } else {
-      setBaseStart("2026-01-01");
-      setBaseEnd("2026-02-28");
-      setCurrStart("2026-03-01");
-      setCurrEnd("2026-04-30");
-    }
-  }, [dataset, newMetric]);
+    const next = computeDefaultPeriods(dataset.name, latestTs);
+    setBaseStart(next.baseStart);
+    setBaseEnd(next.baseEnd);
+    setCurrStart(next.currStart);
+    setCurrEnd(next.currEnd);
+  }, [dataset, newMetric, latestTs]);
 
   const reload = async () => {
     setLoadingBoard(true);
@@ -88,8 +95,14 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
   };
 
   useEffect(() => {
+    if (!dataset) {
+      setCards([]);
+      setRules([]);
+      setAlerts([]);
+      return;
+    }
     reload().catch(() => {});
-  }, []);
+  }, [dataset?.name, isDemoWorkspace]);
 
   const handleRunPulse = async () => {
     setRunningPulse(true);
@@ -139,7 +152,11 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
       notifyToast({ ok: false, text: "请输入监控规则名称。" });
       return;
     }
-    const metricName = newMetric || additiveMetrics[0]?.name || "gmv";
+    const metricName = newMetric || additiveMetrics[0]?.name || "";
+    if (!metricName) {
+      notifyToast({ ok: false, text: "当前数据集暂无可用于监控的指标。" });
+      return;
+    }
     const pct = Math.max(0.01, Number(newThreshold || "15") / 100);
     try {
       await createPulseRule({
@@ -177,6 +194,34 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
     notifyToast({ ok: true, text: `已删除监控规则「${target.name}」。` });
     await reload();
   };
+
+  if (!dataset) {
+    return (
+      <section className="turn-card">
+        <h2 className="turn-question">Bento 网格活看板 &amp; Pulse 异动监控</h2>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "8px 0 14px", lineHeight: 1.6 }}>
+          当前工作区尚未接入业务数据集与语义模型。连接您的数据库并发布语义模型后，即可固定活看板卡片与配置企微/飞书异动巡检；也可先开启隔离演示沙箱体验完整功能。
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onGoStudio && (
+            <button type="button" className="send-btn" onClick={onGoStudio}>
+              前往数据接入与建模
+            </button>
+          )}
+          {!isDemoWorkspace && onEnableDemo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ borderColor: "var(--governed)", color: "var(--governed)", fontWeight: 600 }}
+              onClick={onEnableDemo}
+            >
+              一键试用演示沙箱
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -228,7 +273,35 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
                   )[0]
                 : null;
 
-            return (
+            if (!dataset) {
+    return (
+      <section className="turn-card">
+        <h2 className="turn-question">Bento 网格活看板 &amp; Pulse 异动监控</h2>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "8px 0 14px", lineHeight: 1.6 }}>
+          当前工作区尚未接入业务数据集与语义模型。连接您的数据库并发布语义模型后，即可固定活看板卡片与配置企微/飞书异动巡检；也可先开启隔离演示沙箱体验完整功能。
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onGoStudio && (
+            <button type="button" className="send-btn" onClick={onGoStudio}>
+              前往数据接入与建模
+            </button>
+          )}
+          {!isDemoWorkspace && onEnableDemo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ borderColor: "var(--governed)", color: "var(--governed)", fontWeight: 600 }}
+              onClick={onEnableDemo}
+            >
+              一键试用演示沙箱
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
               <article key={card.id} className="turn-card bento-card">
                 <div className="turn-header" style={{ marginBottom: 8 }}>
                   <strong style={{ fontSize: 14 }}>{card.title}</strong>
@@ -321,7 +394,35 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
                                   dataset?.metrics.find((m) => m.name === c)?.label ||
                                   dataset?.dimensions.find((d) => d.name === c)?.aliases[0] ||
                                   c;
-                                return (
+                                if (!dataset) {
+    return (
+      <section className="turn-card">
+        <h2 className="turn-question">Bento 网格活看板 &amp; Pulse 异动监控</h2>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "8px 0 14px", lineHeight: 1.6 }}>
+          当前工作区尚未接入业务数据集与语义模型。连接您的数据库并发布语义模型后，即可固定活看板卡片与配置企微/飞书异动巡检；也可先开启隔离演示沙箱体验完整功能。
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onGoStudio && (
+            <button type="button" className="send-btn" onClick={onGoStudio}>
+              前往数据接入与建模
+            </button>
+          )}
+          {!isDemoWorkspace && onEnableDemo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ borderColor: "var(--governed)", color: "var(--governed)", fontWeight: 600 }}
+              onClick={onEnableDemo}
+            >
+              一键试用演示沙箱
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
                                   <th key={c} className={isNum ? "num" : undefined}>
                                     {label}
                                   </th>
@@ -338,7 +439,35 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
                                     typeof v === "number"
                                       ? v.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
                                       : String(v ?? "");
-                                  return (
+                                  if (!dataset) {
+    return (
+      <section className="turn-card">
+        <h2 className="turn-question">Bento 网格活看板 &amp; Pulse 异动监控</h2>
+        <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "8px 0 14px", lineHeight: 1.6 }}>
+          当前工作区尚未接入业务数据集与语义模型。连接您的数据库并发布语义模型后，即可固定活看板卡片与配置企微/飞书异动巡检；也可先开启隔离演示沙箱体验完整功能。
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onGoStudio && (
+            <button type="button" className="send-btn" onClick={onGoStudio}>
+              前往数据接入与建模
+            </button>
+          )}
+          {!isDemoWorkspace && onEnableDemo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ borderColor: "var(--governed)", color: "var(--governed)", fontWeight: 600 }}
+              onClick={onEnableDemo}
+            >
+              一键试用演示沙箱
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
                                     <td key={c} className={typeof v === "number" ? "mono num" : undefined}>
                                       {text}
                                     </td>
@@ -377,7 +506,7 @@ export function BentoBoard({ dataset, dark = false, onJumpToWhy }: Props) {
             aria-label="新监控规则名称"
             value={newRuleName}
             onChange={(e) => setNewRuleName(e.target.value)}
-            placeholder="新监控规则名称（如：大客户波动监控）"
+            placeholder="新监控规则名称（如：核心指标环比异动监控）"
             style={{
               flex: 1,
               minWidth: 180,

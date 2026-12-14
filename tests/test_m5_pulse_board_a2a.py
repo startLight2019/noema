@@ -113,7 +113,11 @@ def test_bento_board_pulse_routes_and_a2a_protocol(
 ) -> None:
     for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
         monkeypatch.delenv(var, raising=False)
-    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
+    app = build_runtime_app(
+        data_dir=tmp_path,
+        env_path=tmp_path / ".missing.env",
+        workspace_mode="demo",
+    )
     client = TestClient(app)
 
     # 1. Bento Board: pin, list live data, delete

@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from noema import __version__
 from noema.adapters.auth_jwt import CompositeAuthProvider
 from noema.adapters.interfaces import AuditSink, AuthProvider, SessionStore
 from noema.adapters.storage.audit_store import SqliteAuditStore
@@ -21,7 +22,7 @@ from noema.adapters.storage.datasource_store import SqliteDatasourceStore
 from noema.adapters.storage.llm_store import SqliteLlmStore
 from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
-from noema.agent.diagnostics import TraceRecord, TraceRecorder, classify_error, new_trace_id
+from noema.agent.diagnostics import TraceRecorder
 from noema.agent.orchestrator import NoemaOrchestrator
 from noema.api.metrics import metrics
 from noema.api.pulse_scheduler import PulseScheduler
@@ -38,10 +39,11 @@ from noema.api.routes_pulse_board import build_pulse_board_router
 from noema.api.routes_sessions import build_sessions_router
 from noema.api.routes_studio import build_studio_router
 from noema.api.routes_studio_db import build_studio_db_router
+from noema.api.routes_workspace import build_workspace_router
 from noema.api.runtime import RuntimeHolder
 from noema.api.runtime_logs import install_runtime_logging
 from noema.api.static_spa import mount_web_dist
-from noema.api.streaming import stream_turn
+from noema.api.streaming import record_contract_error, stream_turn
 from noema.core.compiler import compile_governed
 from noema.core.doc_search import MarkdownDocIndex
 from noema.core.errors import ContractValidationError, PermissionDeniedError
@@ -87,9 +89,11 @@ def create_app(
     audit_store: AuditSink | None = None,
     auth_mode: Literal["dev", "jwt"] = "dev",
     jwt_secret: str | None = None,
+    workspace_mode: Literal["clean", "demo"] = "clean",
+    workspace_manager: Any = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
-    app = FastAPI(title="Noema Data Agent API", version="0.4.0")
+    app = FastAPI(title="Noema Data Agent API", version=__version__)
     gov_store = store or SqliteGovernanceStore(":memory:")
     b_store = board_store or SqliteBoardStore(":memory:")
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
@@ -126,8 +130,13 @@ def create_app(
         audit_store=a_store,
         auth_mode=auth_mode,
         jwt_secret=effective_secret,
+        workspace_mode=workspace_mode,
+        workspace_manager=workspace_manager,
     )
     holder.pulse_scheduler = PulseScheduler(holder)
+    if workspace_manager is not None:
+        workspace_manager.holder = holder
+        workspace_manager.resolver = resolver
     app.state.holder = holder
 
     @app.exception_handler(PermissionDeniedError)
@@ -152,6 +161,7 @@ def create_app(
             "dialect": holder.adapter.dialect,
             "datasource": holder.datasource_label,
             "auth_mode": holder.auth_mode,
+            "workspace_mode": holder.workspace_mode,
         }
 
     @app.get("/api/v1/domain/metrics")
@@ -186,53 +196,17 @@ def create_app(
             compile_governed(contract, holder.domain, user_context, dialect=holder.adapter.dialect)
             result = execute_governed_query(contract, holder.domain, user_context, holder.adapter)
         except PermissionDeniedError as exc:
-            detail = classify_error(
-                exc,
-                trace_id=new_trace_id(),
-                stage="contract_direct",
-                model="QueryPills",
-                dialect=holder.adapter.dialect,
-                attempts=1,
-            )
-            holder.trace_recorder.record(
-                TraceRecord(
-                    trace_id=detail.trace_id,
-                    timestamp=detail.timestamp,
-                    session_id=session_id or "direct",
-                    question=f"[contract] {contract.dataset}:{','.join(contract.metrics)}",
-                    status="denied",
-                    source="error",
-                    model="QueryPills",
-                    dialect=holder.adapter.dialect,
-                    duration_ms=int((time.perf_counter() - started) * 1000),
-                    error_detail=detail,
-                )
+            detail = record_contract_error(
+                holder, exc, stage="contract_direct", status="denied",
+                session_id=session_id, contract=contract, started=started,
             )
             raise HTTPException(status_code=403, detail=detail.summary) from exc
         except ContractValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-            detail = classify_error(
-                exc,
-                trace_id=new_trace_id(),
-                stage="db_execute",
-                model="QueryPills",
-                dialect=holder.adapter.dialect,
-                attempts=1,
-            )
-            holder.trace_recorder.record(
-                TraceRecord(
-                    trace_id=detail.trace_id,
-                    timestamp=detail.timestamp,
-                    session_id=session_id or "direct",
-                    question=f"[contract] {contract.dataset}:{','.join(contract.metrics)}",
-                    status="failed",
-                    source="error",
-                    model="QueryPills",
-                    dialect=holder.adapter.dialect,
-                    duration_ms=int((time.perf_counter() - started) * 1000),
-                    error_detail=detail,
-                )
+            detail = record_contract_error(
+                holder, exc, stage="db_execute", status="failed",
+                session_id=session_id, contract=contract, started=started,
             )
             raise HTTPException(status_code=500, detail=detail.summary) from exc
 
@@ -291,5 +265,6 @@ def create_app(
     app.include_router(build_im_bot_router(holder))
     app.include_router(build_auth_router(holder, resolver))
     app.include_router(build_embed_router(holder, resolver))
+    app.include_router(build_workspace_router(holder))
     mount_web_dist(app, web_dist_dir)
     return app

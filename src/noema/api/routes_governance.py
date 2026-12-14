@@ -72,6 +72,8 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
 
         holder.domain = next_domain
         holder.store.save_semantic_yaml(next_domain.domain, normalized_yaml, note="YAML 编辑器保存")
+        holder.sync_domain_knowledge()
+        holder.freshness_cache.invalidate()
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
 
     @router.get("/semantic/versions")
@@ -90,6 +92,8 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
         holder.store.save_semantic_yaml(
             next_domain.domain, normalized_yaml, note=f"回滚至版本 #{version_id}"
         )
+        holder.sync_domain_knowledge()
+        holder.freshness_cache.invalidate()
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
 
     @router.get("/feedback")

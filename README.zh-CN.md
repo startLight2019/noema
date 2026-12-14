@@ -97,13 +97,21 @@ flowchart LR
 
 ## 快速开始
 
-### 方式一：一条 Docker 命令 10 秒体验（零配置内置演示库）
+### 方式一：一条 Docker 命令 10 秒体验
+
+Noema 默认以**干净空白工作台**启动（零假数据污染，直接引导接入你的数据库与大模型），同时在首页支持**一键启用隔离演示沙箱**。如需启动即直入内置销售演示沙箱，可传入 `-e NOEMA_MODE=demo`：
 
 ```bash
+# 默认干净工作台（无假数据，界面支持一键启用/退出演示沙箱）
 docker run -d --name noema -p 8088:8088 ghcr.io/startlight2019/noema:latest
+
+# 启动即直入零配置内置销售演示沙箱（sales_order）
+docker run -d --name noema-demo -p 8088:8088 -e NOEMA_MODE=demo ghcr.io/startlight2019/noema:latest
 ```
 
-浏览器打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/) 即可直接体验内置销售演示域与零模型演示规划器；传入 `-e NOEMA_DATASOURCE_URL=...` 与 `-e NOEMA_LLM_API_KEY=...` 即可连入真实数据库与 OpenAI 兼容大模型。
+浏览器打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/) 即可进入引导工作台或体验内置销售演示沙箱；传入 `-e NOEMA_DATASOURCE_URL=...` 与 `-e NOEMA_LLM_API_KEY=...` 即可连入真实数据库与 OpenAI 兼容大模型。
+
+> 在治理台「数据接入」里连接宿主机数据库时，主机地址要填 `host.docker.internal`（容器内的 `localhost` 指向容器自身），并确保数据库允许来自宿主网络的连接。
 
 ### 方式二：从源码本地启动（`uv` + Node.js）
 

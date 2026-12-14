@@ -63,7 +63,11 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
         "NOEMA_DOMAIN_YAML",
     ):
         monkeypatch.delenv(var, raising=False)
-    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
+    app = build_runtime_app(
+        data_dir=tmp_path,
+        env_path=tmp_path / ".missing.env",
+        workspace_mode="demo",
+    )
     client = TestClient(app)
 
     assert client.get("/health").json() == {
@@ -74,6 +78,7 @@ def test_runtime_app_end_to_end_demo_pills_semantic_and_feedback(
         "dialect": "postgres",
         "datasource": "sqlite · demo_sales.db",
         "auth_mode": "dev",
+        "workspace_mode": "demo",
     }
 
     assets = client.get("/api/v1/trusted-assets").json()
@@ -148,7 +153,7 @@ def test_dotenv_loading_and_runtime_model_switching(
     )
     load_dotenv(env_file)
 
-    app = build_runtime_app(data_dir=tmp_path / "data", env_path=env_file)
+    app = build_runtime_app(data_dir=tmp_path / "data", env_path=env_file, workspace_mode="demo")
     client = TestClient(app)
 
     models_info = client.get("/api/v1/models").json()

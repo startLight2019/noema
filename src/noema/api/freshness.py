@@ -35,9 +35,16 @@ class FreshnessCache:
         self._cache: dict[str, dict[str, Any]] = {}
         self._fetched_at = 0.0
 
+    def invalidate(self) -> None:
+        """Clear cached freshness timestamps (e.g. after switching datasource or workspace)."""
+        self._cache.clear()
+        self._fetched_at = 0.0
+
     def get_or_probe(
         self, domain: SemanticDomain, user_context: UserContext, dialect: str, executor: Any
     ) -> list[dict[str, Any]]:
+        if not domain.datasets or not getattr(executor, "is_configured", True):
+            return []
         now = time.monotonic()
         if self._cache and now - self._fetched_at < self._ttl:
             return list(self._cache.values())

@@ -160,7 +160,20 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
 
     @router.get("/pulse/alerts")
     def list_pulse_alerts(limit: int = Query(default=20, ge=1, le=100)) -> list[dict[str, Any]]:
-        return [a.model_dump(mode="json") for a in holder.board_store.list_alerts(limit=limit)]
+        ds_names = set(holder.domain.dataset_map().keys())
+        if not ds_names:
+            return []
+        domain_rule_ids = {
+            r.id for r in holder.board_store.list_rules() if r.dataset in ds_names
+        }
+        alerts = holder.board_store.list_alerts(limit=max(limit * 3, 100))
+        filtered = [
+            a
+            for a in alerts
+            if a.rule_id in domain_rule_ids
+            or (a.why_report is not None and a.why_report.dataset in ds_names)
+        ]
+        return [a.model_dump(mode="json") for a in filtered[:limit]]
 
     @router.get("/pulse/scheduler")
     def get_pulse_scheduler() -> dict[str, Any]:

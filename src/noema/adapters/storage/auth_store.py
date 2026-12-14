@@ -30,46 +30,42 @@ class RolePolicyConfig(FrozenModel):
     builtin: bool = False
 
 
-def build_default_roles(domain: SemanticDomain | None = None) -> list[RolePolicyConfig]:
-    """Create sensible built-in RBAC/RLS demonstration roles for the active domain."""
+def build_default_roles(
+    domain: SemanticDomain | None = None,
+    *,
+    include_demo_roles: bool | None = None,
+) -> list[RolePolicyConfig]:
+    """Create built-in ADMIN role and optional demo RBAC/RLS showcase roles."""
+    admin_role = RolePolicyConfig(
+        role_id="ADMIN",
+        display_name="全局管理员 (ADMIN)",
+        description="全量数据集可读、无行级过滤与列脱敏限制，允许自由 SQL 探索",
+        allowed_datasets=None,
+        allow_exploratory_sql=True,
+        builtin=True,
+    )
     datasets = domain.dataset_map() if domain is not None else {}
-    if "sale_detail" in datasets:
-        analyst_rls = (RowPolicy(dataset="sale_detail", expression="performance_region_name = '西南'"),)
-        analyst_masks = (ColumnMask(dataset="sale_detail", column="sale_cost", action="hide"),)
-        analyst_ds: tuple[str, ...] = ("sale_detail",)
-        analyst_desc = "仅限查看西南大区生鲜明细，自动注入行级权限并关闭自由 SQL 探索"
-    elif "sales_order" in datasets:
-        analyst_rls = (RowPolicy(dataset="sales_order", expression="region_name = '华东'"),)
-        analyst_masks = (
-            ColumnMask(dataset="sales_order", column="secret_cost", action="hide"),
-            ColumnMask(dataset="sales_order", column="phone", action="mask_phone"),
-        )
-        analyst_ds = ("sales_order",)
-        analyst_desc = "仅限查看华东大区订单，手机号脱敏并隐藏成本列"
-    else:
-        ds_names = tuple(datasets.keys())
-        analyst_rls = ()
-        analyst_masks = ()
-        analyst_ds = ds_names
-        analyst_desc = "已授权数据集只读分析角色（关闭探索 SQL）"
+    should_add_demo = (
+        include_demo_roles
+        if include_demo_roles is not None
+        else ("sales_order" in datasets)
+    )
+    if not should_add_demo:
+        return [admin_role]
 
     return [
-        RolePolicyConfig(
-            role_id="ADMIN",
-            display_name="全局管理员 (ADMIN)",
-            description="全量数据集可读、无行级过滤与列脱敏限制，允许自由 SQL 探索",
-            allowed_datasets=None,
-            allow_exploratory_sql=True,
-            builtin=True,
-        ),
+        admin_role,
         RolePolicyConfig(
             role_id="REGIONAL_ANALYST",
             display_name="区域业务分析师 (受限行权限)",
-            description=analyst_desc,
-            allowed_datasets=analyst_ds,
+            description="仅限查看华东大区订单，手机号脱敏并隐藏成本列",
+            allowed_datasets=("sales_order",),
             allow_exploratory_sql=False,
-            row_policies=analyst_rls,
-            column_masks=analyst_masks,
+            row_policies=(RowPolicy(dataset="sales_order", expression="region_name = '华东'"),),
+            column_masks=(
+                ColumnMask(dataset="sales_order", column="secret_cost", action="hide"),
+                ColumnMask(dataset="sales_order", column="phone", action="mask_phone"),
+            ),
             builtin=False,
         ),
         RolePolicyConfig(
@@ -86,7 +82,13 @@ def build_default_roles(domain: SemanticDomain | None = None) -> list[RolePolicy
 class SqliteRoleAuthStore:
     """Persists configurable RBAC/RLS/ColumnMask roles in SQLite."""
 
-    def __init__(self, db_path: str = ":memory:", *, domain: SemanticDomain | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str = ":memory:",
+        *,
+        domain: SemanticDomain | None = None,
+        include_demo_roles: bool | None = None,
+    ) -> None:
         self.db_path = db_path
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +104,7 @@ class SqliteRoleAuthStore:
         )
         self._conn.commit()
         if not self.list_roles():
-            for role in build_default_roles(domain):
+            for role in build_default_roles(domain, include_demo_roles=include_demo_roles):
                 self.save_role(role)
 
     def close(self) -> None:

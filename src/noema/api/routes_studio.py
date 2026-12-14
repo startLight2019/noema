@@ -10,7 +10,6 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
-from noema.adapters.storage.auth_store import build_default_roles
 from noema.agent.modeler import generate_semantic_and_glossary_draft
 from noema.api.routes_studio_db import activate_datasource_url, resolve_dialect_and_label
 from noema.api.runtime import RuntimeHolder
@@ -23,8 +22,6 @@ from noema.core import (
     sanitize_uploaded_markdown,
     validate_semantic_draft,
 )
-from noema.core.trusted_assets import InMemoryKnowledgeStore
-from noema.demo_presets import build_default_knowledge
 
 logger = logging.getLogger("noema.studio")
 
@@ -159,11 +156,14 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         except Exception as exc:
             next_adapter.dispose()
             raise HTTPException(status_code=400, detail=f"连接测试失败：{exc}") from exc
+        if holder.workspace_mode == "demo" and holder.workspace_manager is not None:
+            holder.workspace_manager.disable_demo()
         activated = holder.datasource_store.activate_profile(payload.profile_id)
         assert activated is not None
         profile, _ = activated
         dispose_fn = getattr(holder.adapter, "dispose", None)
         holder.adapter, holder.datasource_label = next_adapter, summary.label
+        holder.freshness_cache.invalidate()
         if callable(dispose_fn):
             dispose_fn()
         return {"ok": True, "dialect": summary.dialect, "datasource": summary.label, "table_count": len(tables), "profile": profile.model_dump(mode="json")}
@@ -181,7 +181,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         inspect_fn = getattr(adapter, "inspect_table", None)
         sample_fn = getattr(adapter, "sample_column_values", None)
         if not callable(inspect_fn):
-            raise HTTPException(status_code=400, detail="当前适配器不支持物理表结构探测（如内置 SQLite Demo）。")
+            raise HTTPException(status_code=400, detail="当前尚未连接真实业务数据库，请先填写并测试数据库连接。")
 
         schemas: list[TableSchema] = []
         samples_by_table: dict[str, dict[str, list[str]]] = {}
@@ -237,6 +237,9 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
         except (yaml.YAMLError, ValidationError, Exception) as exc:
             raise HTTPException(status_code=400, detail=f"语义模型校验失败：{exc}") from exc
 
+        if holder.workspace_mode == "demo" and holder.workspace_manager is not None:
+            holder.workspace_manager.disable_demo()
+
         raw_ds_url = payload.datasource_url.strip()
         if raw_ds_url:
             activate_datasource_url(holder, raw_ds_url, name=payload.datasource_name.strip())
@@ -264,19 +267,18 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             holder.doc_index = MarkdownDocIndex.from_texts(
                 [("published_glossary.md", safe_md)], retriever=holder.doc_index.retriever
             )
+        else:
+            existing_glossary = holder.store.load_glossary(next_domain.domain)
+            holder.doc_index = (
+                MarkdownDocIndex.from_texts(
+                    [("published_glossary.md", existing_glossary)], retriever=holder.doc_index.retriever
+                )
+                if existing_glossary
+                else MarkdownDocIndex(retriever=holder.doc_index.retriever)
+            )
 
-        knowledge = build_default_knowledge(next_domain)
-        promoted = holder.store.list_promoted_examples()
-        ds_names = set(next_domain.dataset_map().keys())
-        matching = tuple(ex for ex in promoted if ex.contract.dataset in ds_names)
-        holder.orchestrator.knowledge = InMemoryKnowledgeStore(
-            trusted_assets=knowledge.trusted_assets,
-            golden_examples=(*knowledge.golden_examples, *matching),
-            retriever=holder.orchestrator.knowledge.retriever,
-        )
-        for role in build_default_roles(next_domain):
-            if role.role_id != "ADMIN":
-                holder.role_store.save_role(role)
+        holder.sync_domain_knowledge()
+        holder.freshness_cache.invalidate()
 
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml, "datasource": holder.datasource_label}
 

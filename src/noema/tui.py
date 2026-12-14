@@ -85,7 +85,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Noema interactive terminal UI (TUI).")
     parser.add_argument(
         "--url",
-        default=os.environ.get("NOEMA_URL", "http://127.0.0.1:8090"),
+        default=os.environ.get("NOEMA_URL", "http://127.0.0.1:8088"),
         help="Noema API base URL",
     )
     parser.add_argument("--session", default="tui-session")

@@ -89,7 +89,11 @@ def test_sdk_tui_and_analysis_routes_end_to_end(
 ) -> None:
     for var in ("NOEMA_LLM_API_KEY", "NOEMA_LLM_BASE_URL", "NOEMA_LLM_MODEL", "NOEMA_LLM_MODELS"):
         monkeypatch.delenv(var, raising=False)
-    app = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / ".missing.env")
+    app = build_runtime_app(
+        data_dir=tmp_path,
+        env_path=tmp_path / ".missing.env",
+        workspace_mode="demo",
+    )
     test_client = TestClient(app)
 
     def _asgi_bridge(req: httpx.Request) -> httpx.Response:

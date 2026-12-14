@@ -52,6 +52,13 @@ def _resolve_dialect(ds_url: str) -> Dialect:
     return resolve_dialect_and_label(ds_url)[0]
 
 
+def _loopback_hint(host: str) -> str:
+    """Docker 容器内 localhost/127.0.0.1 指向容器自身，宿主机数据库需走 host.docker.internal。"""
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return "。若 Noema 运行在 Docker 容器内，localhost 指向容器自身，连接宿主机数据库请把主机地址改为 host.docker.internal"
+    return ""
+
+
 def activate_datasource_url(
     holder: RuntimeHolder,
     raw_url: str,
@@ -66,13 +73,20 @@ def activate_datasource_url(
         tables = next_adapter.list_tables(schema=schema_name)
     except Exception as exc:
         next_adapter.dispose()
-        raise HTTPException(status_code=400, detail=f"连接数据源失败：{exc}") from exc
+        host = urlparse(raw_url).hostname or ""
+        raise HTTPException(
+            status_code=400, detail=f"连接数据源失败：{exc}{_loopback_hint(host)}"
+        ) from exc
+
+    if holder.workspace_mode == "demo" and holder.workspace_manager is not None:
+        holder.workspace_manager.disable_demo()
 
     profile = holder.datasource_store.save_and_activate(
         raw_url, name=name, dialect=dialect, label=label
     )
     dispose_fn = getattr(holder.adapter, "dispose", None)
     holder.adapter, holder.datasource_label = next_adapter, label
+    holder.freshness_cache.invalidate()
     if callable(dispose_fn):
         dispose_fn()
     logger.info("[STUDIO] 已切换活跃数据源 datasource=%s dialect=%s tables=%d", label, dialect, len(tables))
@@ -98,7 +112,9 @@ def build_studio_db_router(holder: RuntimeHolder) -> APIRouter:
             )
         except Exception as exc:
             logger.warning("[STUDIO] 数据库列表探测失败 dialect=%s host=%s:%s err=%s", payload.dialect, host, port, exc)
-            raise HTTPException(status_code=400, detail=f"连接数据库服务器失败：{exc}") from exc
+            raise HTTPException(
+                status_code=400, detail=f"连接数据库服务器失败：{exc}{_loopback_hint(host)}"
+            ) from exc
 
         logger.info("[STUDIO] 探测数据库列表 dialect=%s host=%s:%s found=%d", payload.dialect, host, port, len(dbs))
         return {"dialect": payload.dialect, "host": host, "port": port, "databases": dbs}
@@ -115,7 +131,7 @@ def build_studio_db_router(holder: RuntimeHolder) -> APIRouter:
         list_fn = getattr(adapter, "list_tables", None)
         inspect_fn = getattr(adapter, "inspect_table", None)
         if not callable(list_fn) or not callable(inspect_fn):
-            raise HTTPException(status_code=400, detail="当前适配器不支持全库表结构探测（如内置 SQLite Demo）。")
+            raise HTTPException(status_code=400, detail="当前尚未连接真实业务数据库，请先填写并测试数据库连接。")
 
         try:
             target_names = [t.strip() for t in payload.tables if t.strip()][:60]

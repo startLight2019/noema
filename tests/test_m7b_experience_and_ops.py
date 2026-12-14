@@ -46,7 +46,11 @@ def test_session_history_persists_across_restart_and_restores_followup(
     monkeypatch.delenv("NOEMA_DATASOURCE_URL", raising=False)
     monkeypatch.delenv("NOEMA_LLM_API_KEY", raising=False)
 
-    app1 = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / "missing.env")
+    app1 = build_runtime_app(
+        data_dir=tmp_path,
+        env_path=tmp_path / "missing.env",
+        workspace_mode="demo",
+    )
     c1 = TestClient(app1)
     with c1.stream(
         "POST",
@@ -68,7 +72,11 @@ def test_session_history_persists_across_restart_and_restores_followup(
     assert pinned["is_pinned"] is True
 
     # Simulate process restart with empty in-memory orchestrator
-    app2 = build_runtime_app(data_dir=tmp_path, env_path=tmp_path / "missing.env")
+    app2 = build_runtime_app(
+        data_dir=tmp_path,
+        env_path=tmp_path / "missing.env",
+        workspace_mode="demo",
+    )
     c2 = TestClient(app2)
     detail = c2.get("/api/v1/sessions/s-hist-1")
     assert detail.status_code == 200

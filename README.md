@@ -99,13 +99,19 @@ Every architecture trades off flexibility, footprint, and governance depth. Here
 
 ### Option 1: 10-Second Zero-Config Docker
 
-Run the prebuilt image with built-in SQLite demo data (`sales_order`) and zero external dependencies:
+By default, Noema boots into a **clean empty workspace** with zero fake data pollution, ready for your own database & OpenAI-compatible LLM (plus a one-click **Demo Sandbox** toggle in the UI). Pass `-e NOEMA_MODE=demo` to launch directly into the isolated sales demo sandbox:
 
 ```bash
+# Clean workspace (default) — connect your DB or toggle Demo Sandbox in UI
 docker run -d --name noema -p 8088:8088 ghcr.io/startlight2019/noema:latest
+
+# Direct isolated sales demo sandbox (sales_order) with zero external dependencies
+docker run -d --name noema-demo -p 8088:8088 -e NOEMA_MODE=demo ghcr.io/startlight2019/noema:latest
 ```
 
 Open [http://127.0.0.1:8088/](http://127.0.0.1:8088/). Pass `-e NOEMA_DATASOURCE_URL=...` and `-e NOEMA_LLM_API_KEY=...` (or mount `.env`) to connect your own database and OpenAI-compatible LLM.
+
+> Inside the container `localhost` is the container itself. When adding a datasource for a database on your host, use `host.docker.internal` as the host (and allow connections from the host network).
 
 ### Option 2: Run From Source (`uv` + Node.js)
 

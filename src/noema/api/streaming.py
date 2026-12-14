@@ -11,11 +11,11 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from noema.agent.diagnostics import TraceRecord, new_trace_id
+from noema.agent.diagnostics import TraceRecord, classify_error, new_trace_id
 from noema.agent.progress import ProgressReporter
 from noema.agent.schemas import AgUiEvent, TurnResult
 from noema.api.runtime import RuntimeHolder
-from noema.core.models import UserContext
+from noema.core.models import QueryContract, UserContext
 
 _KEEPALIVE_SECONDS = 15.0
 _logger = logging.getLogger("noema.query")
@@ -25,6 +25,42 @@ def format_sse(event_type: str, payload: dict[str, Any]) -> str:
     """Serialize one AG-UI event into an SSE frame."""
     data = json.dumps({"type": event_type, "payload": payload}, ensure_ascii=False, default=str)
     return f"event: {event_type}\ndata: {data}\n\n"
+
+
+def record_contract_error(
+    holder: RuntimeHolder,
+    exc: Exception,
+    *,
+    stage: str,
+    status: str,
+    session_id: str,
+    contract: QueryContract,
+    started: float,
+) -> Any:
+    """Classify and persist an error trace for direct QueryContract execution."""
+    detail = classify_error(
+        exc,
+        trace_id=new_trace_id(),
+        stage=stage,
+        model="QueryPills",
+        dialect=holder.adapter.dialect,
+        attempts=1,
+    )
+    holder.trace_recorder.record(
+        TraceRecord(
+            trace_id=detail.trace_id,
+            timestamp=detail.timestamp,
+            session_id=session_id or "direct",
+            question=f"[contract] {contract.dataset}:{','.join(contract.metrics)}",
+            status=status,
+            source="error",
+            model="QueryPills",
+            dialect=holder.adapter.dialect,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+            error_detail=detail,
+        )
+    )
+    return detail
 
 
 def _citations(holder: RuntimeHolder, question: str) -> list[dict[str, Any]]:

@@ -24,6 +24,7 @@ from noema.core.doc_search import MarkdownDocIndex
 from noema.core.executor import ReadOnlyExecutor
 from noema.core.models import SemanticDomain
 from noema.core.trusted_assets import GoldenExample, InMemoryKnowledgeStore
+from noema.demo_presets import build_default_knowledge
 
 
 @dataclass
@@ -49,6 +50,8 @@ class RuntimeHolder:
     audit_store: AuditSink = field(default_factory=SqliteAuditStore)
     auth_mode: Literal["dev", "jwt"] = "dev"
     jwt_secret: str = ""
+    workspace_mode: Literal["clean", "demo"] = "clean"
+    workspace_manager: Any = None
     pulse_scheduler: PulseScheduler | None = None
     rate_limiter: RateLimiter = field(default_factory=RateLimiter.from_env)
     freshness_cache: FreshnessCache = field(default_factory=FreshnessCache)
@@ -63,6 +66,18 @@ class RuntimeHolder:
             retriever=current.retriever,
         )
         self.orchestrator.knowledge = updated
+
+    def sync_domain_knowledge(self) -> None:
+        """Rebuild trusted assets and matching promoted examples for the active domain."""
+        base_k = build_default_knowledge(self.domain)
+        promoted = self.store.list_promoted_examples()
+        ds_names = set(self.domain.dataset_map().keys())
+        matching = tuple(ex for ex in promoted if ex.contract.dataset in ds_names)
+        self.orchestrator.knowledge = InMemoryKnowledgeStore(
+            trusted_assets=base_k.trusted_assets,
+            golden_examples=(*base_k.golden_examples, *matching),
+            retriever=self.orchestrator.knowledge.retriever,
+        )
 
     def list_llm_configs(self) -> list[dict[str, Any]]:
         """Return merged LLM configs with .env entries listed first as read-only."""

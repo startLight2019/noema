@@ -13,11 +13,11 @@ export function EmbedGeneratorView() {
   const [roles, setRoles] = useState<RolePolicyItem[]>([]);
   const [domain, setDomain] = useState<SemanticDomainMeta | null>(null);
   const [userId, setUserId] = useState("embed_viewer");
-  const [selectedRole, setSelectedRole] = useState("REGIONAL_ANALYST");
+  const [selectedRole, setSelectedRole] = useState("");
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [ttlSeconds, setTtlSeconds] = useState(3600);
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [title, setTitle] = useState("销售分析助手");
+  const [title, setTitle] = useState("数据分析助手");
   const [originsText, setOriginsText] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<EmbedTokenResponse | null>(null);
@@ -28,7 +28,8 @@ export function EmbedGeneratorView() {
       .then((list) => {
         setRoles(list);
         if (list.length > 0 && !list.some((r) => r.role_id === selectedRole)) {
-          setSelectedRole(list[0].role_id);
+          const preferred = list.find((r) => r.role_id !== "ADMIN") || list[0];
+          setSelectedRole(preferred.role_id);
         }
       })
       .catch(() => {});

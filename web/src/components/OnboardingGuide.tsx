@@ -6,9 +6,13 @@ interface Props {
   isAdmin: boolean;
   activeRole: string;
   authMode?: "dev" | "jwt";
+  hasRestrictedRole?: boolean;
+  isDemoWorkspace?: boolean;
+  isWorkspaceEmpty?: boolean;
   sampleQuestion: string;
   onClose: () => void;
   onTryAsk: (question: string) => void;
+  onEnableDemo?: () => void;
   onOpenBoard: () => void;
   onOpenAdmin: (sub: "studio" | "semantic" | "policies" | "models" | "embed" | "calibration" | "audit" | "harness") => void;
   onSwitchRole: (roleId: string) => void;
@@ -21,9 +25,13 @@ export function OnboardingGuide({
   isAdmin,
   activeRole,
   authMode,
+  hasRestrictedRole = false,
+  isDemoWorkspace = false,
+  isWorkspaceEmpty = false,
   sampleQuestion,
   onClose,
   onTryAsk,
+  onEnableDemo,
   onOpenBoard,
   onOpenAdmin,
   onSwitchRole,
@@ -90,29 +98,46 @@ export function OnboardingGuide({
         {
           id: "ask",
           title: "3. 用大白话向你的业务表提第一问",
-          desc: "点下方按钮用自然语言问一句；出图后可切换「占比图」、悬停表头「口径ⓘ」或点击柱子下钻。",
-          actions: (
-            <button
-              className="icon-btn"
-              style={{ borderColor: "var(--governed)", color: "var(--governed)" }}
-              onClick={() => {
-                markDone("ask");
-                onTryAsk(sampleQuestion);
-              }}
-            >
-              <Play size={12} /> 帮我试问一句
-            </button>
-          ),
+          desc:
+            isWorkspaceEmpty && !isDemoWorkspace
+              ? "接好自己的数据库与模型后即可直接提问；想先零配置体验，也可一键启用内置演示沙箱。"
+              : "点下方按钮用自然语言问一句；出图后可切换「占比图」、悬停表头「口径ⓘ」或点击柱子下钻。",
+          actions:
+            isWorkspaceEmpty && !isDemoWorkspace && onEnableDemo ? (
+              <button
+                className="icon-btn"
+                style={{ borderColor: "var(--governed)", color: "var(--governed)" }}
+                onClick={() => {
+                  markDone("ask");
+                  onEnableDemo();
+                }}
+              >
+                <Play size={12} /> 一键启用演示沙箱体验
+              </button>
+            ) : (
+              <button
+                className="icon-btn"
+                style={{ borderColor: "var(--governed)", color: "var(--governed)" }}
+                onClick={() => {
+                  markDone("ask");
+                  onTryAsk(sampleQuestion);
+                }}
+              >
+                <Play size={12} /> 帮我试问一句
+              </button>
+            ),
         },
         {
           id: "ops",
           title: "4. 体验行权限隔离 & 看板 / 门禁",
-          desc: "切为「区域业务分析师」体验数据行隔离，也可 Pin 卡片到「活看板」或一键跑 65 题安全门禁。",
+          desc: hasRestrictedRole
+            ? "切为受限业务角色体验数据行隔离，也可 Pin 卡片到「活看板」或一键跑 65 题安全门禁。"
+            : "前往「权限中心」为业务表配置行级权限与列脱敏，也可一键跑 65 题安全门禁。",
           actions: (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {authMode === "jwt" ? (
                 <span style={{ fontSize: 12, color: "var(--governed)" }}>当前为 JWT 生产鉴权模式</span>
-              ) : (
+              ) : hasRestrictedRole ? (
                 <button
                   className="icon-btn"
                   onClick={() => {
@@ -120,7 +145,17 @@ export function OnboardingGuide({
                     onSwitchRole("REGIONAL_ANALYST");
                   }}
                 >
-                  <Shield size={12} /> 切为分析师体验隔离
+                  <Shield size={12} /> 切为受限角色体验隔离
+                </button>
+              ) : (
+                <button
+                  className="icon-btn"
+                  onClick={() => {
+                    markDone("ops");
+                    onOpenAdmin("policies");
+                  }}
+                >
+                  <Shield size={12} /> 去权限中心新建受限角色
                 </button>
               )}
               <button
