@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import UTC, datetime
-from pathlib import Path
 
+from noema.adapters.storage.sqlite_base import SqliteStoreBase, synchronized
 from noema.core.models import FrozenModel, QueryContract
 from noema.core.pulse import PulseAlert, PulseRule
 
@@ -20,17 +19,14 @@ class PinnedCard(FrozenModel):
     created_at: str
 
 
-class SqliteBoardStore:
+class SqliteBoardStore(SqliteStoreBase):
     """Zero-dependency SQLite store for Bento Grid cards and Pulse rules."""
 
     def __init__(self, db_path: str = ":memory:") -> None:
-        self.db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
+        super().__init__(db_path)
         self._init_schema()
 
+    @synchronized
     def _init_schema(self) -> None:
         self._conn.executescript(
             """
@@ -58,9 +54,7 @@ class SqliteBoardStore:
         )
         self._conn.commit()
 
-    def close(self) -> None:
-        self._conn.close()
-
+    @synchronized
     def save_card(self, card: PinnedCard) -> PinnedCard:
         self._conn.execute(
             """
@@ -75,6 +69,7 @@ class SqliteBoardStore:
         self._conn.commit()
         return card
 
+    @synchronized
     def list_cards(self) -> list[PinnedCard]:
         rows = self._conn.execute(
             "SELECT * FROM board_cards ORDER BY created_at DESC"
@@ -89,11 +84,13 @@ class SqliteBoardStore:
             for row in rows
         ]
 
+    @synchronized
     def delete_card(self, card_id: str) -> bool:
         cur = self._conn.execute("DELETE FROM board_cards WHERE id = ?", (card_id,))
         self._conn.commit()
         return cur.rowcount > 0
 
+    @synchronized
     def save_rule(self, rule: PulseRule) -> PulseRule:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(
@@ -107,6 +104,7 @@ class SqliteBoardStore:
         self._conn.commit()
         return rule
 
+    @synchronized
     def list_rules(self) -> list[PulseRule]:
         rows = self._conn.execute("SELECT * FROM pulse_rules ORDER BY created_at ASC").fetchall()
         return [
@@ -114,11 +112,13 @@ class SqliteBoardStore:
             for row in rows
         ]
 
+    @synchronized
     def delete_rule(self, rule_id: str) -> bool:
         cur = self._conn.execute("DELETE FROM pulse_rules WHERE id = ?", (rule_id,))
         self._conn.commit()
         return cur.rowcount > 0
 
+    @synchronized
     def save_alert(self, alert: PulseAlert) -> None:
         self._conn.execute(
             """
@@ -137,6 +137,7 @@ class SqliteBoardStore:
         )
         self._conn.commit()
 
+    @synchronized
     def list_alerts(self, limit: int = 30) -> list[PulseAlert]:
         rows = self._conn.execute(
             "SELECT alert_json FROM pulse_alerts ORDER BY id DESC LIMIT ?",

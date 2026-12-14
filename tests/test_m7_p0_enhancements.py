@@ -139,10 +139,11 @@ def test_datasource_store_encrypts_credentials_and_persists_across_restart(
     )
     assert saved.is_active is True
 
-    # Verify DB file contains ciphertext token, never plaintext password
+    # Flush WAL before inspecting persisted SQLite bytes directly
+    store.close()
     raw_bytes = db_file.read_bytes()
     assert b"SuperSecretPwd99" not in raw_bytes
-    assert b"enc:v1:" in raw_bytes
+    assert b"enc:v2:" in raw_bytes
 
     # Reload from disk using persisted .noema_key
     reopened = SqliteDatasourceStore(str(db_file))

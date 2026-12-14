@@ -6,12 +6,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
+from noema.adapters.net_guard import validate_outbound_url
 from noema.adapters.notifications import WebhookChannel, WebhookNotifier
 from noema.adapters.storage.board_store import PinnedCard
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 from noema.core.errors import ContractValidationError, PermissionDeniedError
 from noema.core.executor import execute_governed_query
@@ -44,11 +46,16 @@ class PulseSchedulerConfigRequest(BaseModel):
     channel: WebhookChannel = "generic"
 
 
-def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIRouter:
+def build_pulse_board_router(
+    holder: RuntimeHolder, resolver: AuthProvider, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter for Bento live board and proactive Pulse alerts."""
+    active_auth = auth or make_auth_deps(holder, resolver)
+    user_dep = [Depends(active_auth.require_non_embed_user)]
+    admin_dep = [Depends(active_auth.require_admin)]
     router = APIRouter(prefix="/api/v1", tags=["pulse-board"])
 
-    @router.get("/board/cards")
+    @router.get("/board/cards", dependencies=user_dep)
     def list_board_cards(
         request: Request,
         live: bool = Query(default=True),
@@ -74,7 +81,7 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
             output.append(item)
         return output
 
-    @router.post("/board/cards")
+    @router.post("/board/cards", dependencies=user_dep)
     def pin_board_card(payload: PinCardRequest, request: Request) -> dict[str, Any]:
         user_context = resolver.authenticate(request.headers)
         try:
@@ -93,13 +100,13 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
         holder.board_store.save_card(card)
         return card.model_dump(mode="json")
 
-    @router.delete("/board/cards/{card_id}")
+    @router.delete("/board/cards/{card_id}", dependencies=user_dep)
     def remove_board_card(card_id: str) -> dict[str, Any]:
         if not holder.board_store.delete_card(card_id):
             raise HTTPException(status_code=404, detail=f"Card {card_id!r} not found.")
         return {"ok": True, "id": card_id}
 
-    @router.get("/pulse/rules")
+    @router.get("/pulse/rules", dependencies=user_dep)
     def list_pulse_rules() -> list[dict[str, Any]]:
         ds_names = set(holder.domain.dataset_map().keys())
         return [
@@ -108,18 +115,18 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
             if r.dataset in ds_names
         ]
 
-    @router.post("/pulse/rules")
+    @router.post("/pulse/rules", dependencies=admin_dep)
     def save_pulse_rule(rule: PulseRule) -> dict[str, Any]:
         saved = holder.board_store.save_rule(rule)
         return saved.model_dump(mode="json")
 
-    @router.delete("/pulse/rules/{rule_id}")
+    @router.delete("/pulse/rules/{rule_id}", dependencies=admin_dep)
     def remove_pulse_rule(rule_id: str) -> dict[str, Any]:
         if not holder.board_store.delete_rule(rule_id):
             raise HTTPException(status_code=404, detail=f"Pulse rule {rule_id!r} not found.")
         return {"ok": True, "id": rule_id}
 
-    @router.post("/pulse/run")
+    @router.post("/pulse/run", dependencies=admin_dep)
     def run_pulse(
         request: Request, payload: PulseRunRequest | None = None
     ) -> dict[str, Any]:
@@ -135,10 +142,14 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
 
         alerts = []
         notified_count = 0
+        webhook_url = req.webhook_url.strip()
+        if webhook_url:
+            try:
+                webhook_url = validate_outbound_url(webhook_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         notifier = (
-            WebhookNotifier(req.webhook_url, channel=req.channel)
-            if req.webhook_url.strip()
-            else None
+            WebhookNotifier(webhook_url, channel=req.channel) if webhook_url else None
         )
         for rule in rules:
             try:
@@ -158,7 +169,7 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
 
         return {"alerts": alerts, "notified_count": notified_count}
 
-    @router.get("/pulse/alerts")
+    @router.get("/pulse/alerts", dependencies=user_dep)
     def list_pulse_alerts(limit: int = Query(default=20, ge=1, le=100)) -> list[dict[str, Any]]:
         ds_names = set(holder.domain.dataset_map().keys())
         if not ds_names:
@@ -175,18 +186,24 @@ def build_pulse_board_router(holder: RuntimeHolder, resolver: AuthProvider) -> A
         ]
         return [a.model_dump(mode="json") for a in filtered[:limit]]
 
-    @router.get("/pulse/scheduler")
+    @router.get("/pulse/scheduler", dependencies=user_dep)
     def get_pulse_scheduler() -> dict[str, Any]:
         return holder.pulse_scheduler.status() if holder.pulse_scheduler else {"enabled": False}
 
-    @router.post("/pulse/scheduler")
+    @router.post("/pulse/scheduler", dependencies=admin_dep)
     def set_pulse_scheduler(payload: PulseSchedulerConfigRequest) -> dict[str, Any]:
         if holder.pulse_scheduler is None:
             raise HTTPException(status_code=503, detail="Pulse scheduler unavailable.")
+        webhook_url = payload.webhook_url.strip()
+        if webhook_url:
+            try:
+                webhook_url = validate_outbound_url(webhook_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         return holder.pulse_scheduler.configure(
             enabled=payload.enabled,
             interval_seconds=payload.interval_seconds,
-            webhook_url=payload.webhook_url,
+            webhook_url=webhook_url,
             channel=payload.channel,
         )
 

@@ -6,11 +6,12 @@ import logging
 from typing import Any
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.agent.modeler import generate_semantic_and_glossary_draft
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.routes_studio_db import activate_datasource_url, resolve_dialect_and_label
 from noema.api.runtime import RuntimeHolder
 from noema.core import (
@@ -82,11 +83,13 @@ def _inspect_adapter_tables(adapter: Any, schema_name: str | None) -> list[dict[
     return items
 
 
-def build_studio_router(holder: RuntimeHolder) -> APIRouter:
+def build_studio_router(holder: RuntimeHolder, auth: AuthDeps | None = None) -> APIRouter:
     """Create APIRouter for onboarding datasources and AI-assisted semantic modeling."""
+    active_auth = auth or make_auth_deps(holder)
+    admin_dep = [Depends(active_auth.require_admin)]
     router = APIRouter(prefix="/api/v1/studio", tags=["studio"])
 
-    @router.post("/datasource/inspect")
+    @router.post("/datasource/inspect", dependencies=admin_dep)
     def inspect_datasource(payload: DatasourceProbeRequest) -> dict[str, Any]:
         raw_url = payload.url.strip()
         if raw_url:
@@ -126,17 +129,17 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             "tables": _inspect_adapter_tables(holder.adapter, payload.schema_name),
         }
 
-    @router.get("/datasources")
+    @router.get("/datasources", dependencies=admin_dep)
     def list_saved_datasources() -> list[dict[str, Any]]:
         return [p.model_dump(mode="json") for p in holder.datasource_store.list_profiles()]
 
-    @router.delete("/datasources/{profile_id}")
+    @router.delete("/datasources/{profile_id}", dependencies=admin_dep)
     def delete_saved_datasource(profile_id: str) -> dict[str, Any]:
         if not holder.datasource_store.delete_profile(profile_id):
             raise HTTPException(status_code=404, detail=f"未找到数据源 {profile_id!r}")
         return {"ok": True, "id": profile_id}
 
-    @router.post("/datasource/activate")
+    @router.post("/datasource/activate", dependencies=admin_dep)
     def activate_datasource(payload: DatasourceProbeRequest) -> dict[str, Any]:
         raw_url = payload.url.strip()
         if raw_url:
@@ -168,7 +171,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             dispose_fn()
         return {"ok": True, "dialect": summary.dialect, "datasource": summary.label, "table_count": len(tables), "profile": profile.model_dump(mode="json")}
 
-    @router.post("/modeling/draft")
+    @router.post("/modeling/draft", dependencies=admin_dep)
     def generate_modeling_draft(payload: ModelingDraftRequest) -> dict[str, Any]:
         raw_url = payload.datasource_url.strip()
         temp_adapter: SqlAlchemyDatasourceAdapter | None = None
@@ -228,7 +231,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
             "audit": audit.model_dump(mode="json"),
         }
 
-    @router.post("/modeling/publish")
+    @router.post("/modeling/publish", dependencies=admin_dep)
     def publish_modeling_draft(payload: ModelingPublishRequest) -> dict[str, Any]:
         try:
             parsed = yaml.safe_load(payload.yaml_text)
@@ -282,7 +285,7 @@ def build_studio_router(holder: RuntimeHolder) -> APIRouter:
 
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml, "datasource": holder.datasource_label}
 
-    @router.get("/glossary")
+    @router.get("/glossary", dependencies=[Depends(active_auth.require_non_embed_user)])
     def get_active_glossary() -> dict[str, Any]:
         chunks = [
             {"source": c.source, "heading": c.heading, "content": c.content}

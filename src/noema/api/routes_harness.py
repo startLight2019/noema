@@ -4,15 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from noema.agent.harness import run_deterministic_harness
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 
 
-def build_harness_router(holder: RuntimeHolder) -> APIRouter:
+def build_harness_router(
+    holder: RuntimeHolder, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter exposing behavioral Harness gating and trace promotion."""
-    router = APIRouter(prefix="/api/v1/harness", tags=["harness"])
+    active_auth = auth or make_auth_deps(holder)
+    router = APIRouter(
+        prefix="/api/v1/harness",
+        tags=["harness"],
+        dependencies=[Depends(active_auth.require_admin)],
+    )
 
     @router.post("/run")
     def run_harness_suite() -> dict[str, Any]:

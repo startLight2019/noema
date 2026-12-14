@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from noema.adapters.interfaces import AuditSink
+from noema.adapters.storage.sqlite_base import SqliteStoreBase, synchronized
 from noema.core.models import FrozenModel
 
 
@@ -30,17 +29,14 @@ class AuditEventRecord(FrozenModel):
     snapshot_hash: str
 
 
-class SqliteAuditStore(AuditSink):
+class SqliteAuditStore(SqliteStoreBase, AuditSink):
     """SQLite AuditSink implementation supporting filtering and compliance export."""
 
     def __init__(self, db_path: str = ":memory:") -> None:
-        self.db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
+        super().__init__(db_path)
         self._init_schema()
 
+    @synchronized
     def _init_schema(self) -> None:
         self._conn.execute(
             """
@@ -63,6 +59,7 @@ class SqliteAuditStore(AuditSink):
         )
         self._conn.commit()
 
+    @synchronized
     def record(self, event: Mapping[str, Any]) -> None:
         roles_raw = event.get("roles", ())
         roles_str = (
@@ -100,6 +97,7 @@ class SqliteAuditStore(AuditSink):
         )
         self._conn.commit()
 
+    @synchronized
     def list_events(
         self,
         *,

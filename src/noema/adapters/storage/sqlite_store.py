@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 
+from noema.adapters.storage.sqlite_base import SqliteStoreBase, synchronized
 from noema.core.models import FrozenModel, QueryContract
 from noema.core.trusted_assets import GoldenExample
 
@@ -27,17 +27,14 @@ class FeedbackItem(FrozenModel):
     created_at: str
 
 
-class SqliteGovernanceStore:
+class SqliteGovernanceStore(SqliteStoreBase):
     """Zero-dependency SQLite store persisting governance workflow artifacts."""
 
     def __init__(self, db_path: str = ":memory:") -> None:
-        self.db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
+        super().__init__(db_path)
         self._init_schema()
 
+    @synchronized
     def _init_schema(self) -> None:
         self._conn.executescript(
             """
@@ -79,9 +76,7 @@ class SqliteGovernanceStore:
         )
         self._conn.commit()
 
-    def close(self) -> None:
-        self._conn.close()
-
+    @synchronized
     def add_feedback(
         self,
         *,
@@ -104,6 +99,7 @@ class SqliteGovernanceStore:
         self._conn.commit()
         return self.get_feedback(int(cur.lastrowid))  # type: ignore[arg-type]
 
+    @synchronized
     def get_feedback(self, item_id: int) -> FeedbackItem:
         row = self._conn.execute(
             "SELECT * FROM feedback_queue WHERE id = ?", (item_id,)
@@ -112,6 +108,7 @@ class SqliteGovernanceStore:
             raise KeyError(f"Feedback item {item_id} not found.")
         return self._row_to_feedback(row)
 
+    @synchronized
     def list_feedback(self, status: str | None = None) -> list[FeedbackItem]:
         if status:
             rows = self._conn.execute(
@@ -122,6 +119,7 @@ class SqliteGovernanceStore:
             rows = self._conn.execute("SELECT * FROM feedback_queue ORDER BY id DESC").fetchall()
         return [self._row_to_feedback(row) for row in rows]
 
+    @synchronized
     def update_feedback_status(
         self, item_id: int, status: Literal["pending", "approved", "dismissed"]
     ) -> FeedbackItem:
@@ -134,6 +132,7 @@ class SqliteGovernanceStore:
             raise KeyError(f"Feedback item {item_id} not found.")
         return self.get_feedback(item_id)
 
+    @synchronized
     def save_promoted_example(self, example: GoldenExample) -> None:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(
@@ -145,6 +144,7 @@ class SqliteGovernanceStore:
         )
         self._conn.commit()
 
+    @synchronized
     def list_promoted_examples(self) -> list[GoldenExample]:
         rows = self._conn.execute("SELECT * FROM promoted_examples ORDER BY id ASC").fetchall()
         return [
@@ -156,6 +156,7 @@ class SqliteGovernanceStore:
             for row in rows
         ]
 
+    @synchronized
     def save_semantic_yaml(self, domain: str, yaml_text: str, note: str = "更新语义模型") -> None:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(
@@ -179,6 +180,7 @@ class SqliteGovernanceStore:
             )
         self._conn.commit()
 
+    @synchronized
     def list_semantic_versions(self, domain: str | None = None, limit: int = 20) -> list[dict[str, object]]:
         if domain:
             rows = self._conn.execute(
@@ -195,6 +197,7 @@ class SqliteGovernanceStore:
             for r in rows
         ]
 
+    @synchronized
     def get_semantic_version(self, version_id: int) -> dict[str, object] | None:
         row = self._conn.execute(
             "SELECT id, domain, yaml_text, note, created_at FROM semantic_versions WHERE id = ?",
@@ -210,6 +213,7 @@ class SqliteGovernanceStore:
             "created_at": str(row["created_at"]),
         }
 
+    @synchronized
     def load_semantic_yaml(self, domain: str) -> str | None:
         row = self._conn.execute(
             "SELECT yaml_text FROM semantic_overrides WHERE domain = ?",
@@ -217,6 +221,7 @@ class SqliteGovernanceStore:
         ).fetchone()
         return str(row["yaml_text"]) if row is not None else None
 
+    @synchronized
     def load_latest_semantic_yaml(self) -> tuple[str, str] | None:
         row = self._conn.execute(
             "SELECT domain, yaml_text FROM semantic_overrides ORDER BY updated_at DESC LIMIT 1"
@@ -225,6 +230,7 @@ class SqliteGovernanceStore:
             return None
         return str(row["domain"]), str(row["yaml_text"])
 
+    @synchronized
     def save_glossary(self, domain: str, markdown_text: str) -> None:
         now = datetime.now(UTC).isoformat()
         self._conn.execute(
@@ -239,6 +245,7 @@ class SqliteGovernanceStore:
         )
         self._conn.commit()
 
+    @synchronized
     def load_glossary(self, domain: str) -> str | None:
         row = self._conn.execute(
             "SELECT markdown_text FROM glossary_overrides WHERE domain = ?",

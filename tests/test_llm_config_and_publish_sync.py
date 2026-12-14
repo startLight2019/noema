@@ -140,11 +140,15 @@ def test_llm_store_encrypts_api_keys_on_disk(tmp_path: Path) -> None:
         activate=True,
     )
     assert summary.model == "custom-model-v1"
+    store.close()
     raw_bytes = db_file.read_bytes()
     assert secret.encode("utf-8") not in raw_bytes
-    restored = store.get_active_secret()
+    assert b"enc:v2:" in raw_bytes
+    reopened = SqliteLlmStore(str(db_file))
+    restored = reopened.get_active_secret()
     assert restored is not None
     assert restored[1] == secret
+    reopened.close()
 
 
 def test_empty_env_starts_in_demo_and_ui_llm_persists_across_restart(

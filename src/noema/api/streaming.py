@@ -110,6 +110,10 @@ def stream_turn(
     box: queue.Queue[tuple[str, AgUiEvent | None]] = queue.Queue()
     already_sent: set[int] = set()
     outcome: dict[str, Any] = {}
+    existing_session = holder.session_store.get_session_detail(session_id)
+    if existing_session is not None and existing_session[0].owner_user_id != user_context.user_id:
+        yield format_sse("RUN_ERROR", {"error": "会话无权访问或属于其他用户。"})
+        return
 
     def emit(event: AgUiEvent) -> None:
         already_sent.add(id(event))
@@ -173,7 +177,9 @@ def stream_turn(
         int(outcome["duration_ms"]),
     )
     if turn.source != "error":
-        holder.session_store.save_turn(session_id, question, turn)
+        holder.session_store.save_turn(
+            session_id, question, turn, owner_user_id=user_context.user_id
+        )
     holder.audit_store.record({
         "user_id": user_context.user_id,
         "roles": user_context.roles,

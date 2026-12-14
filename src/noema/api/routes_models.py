@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from noema.adapters.net_guard import validate_outbound_url
 from noema.agent.llm import LlmGatewayError, OpenAICompatibleClient
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 
 logger = logging.getLogger("noema.models")
@@ -43,9 +45,16 @@ def _probe_openai_endpoint(base_url: str, api_key: str, model: str) -> None:
         raise HTTPException(status_code=400, detail=f"模型连通性测试失败：{exc}") from exc
 
 
-def build_models_router(holder: RuntimeHolder) -> APIRouter:
+def build_models_router(
+    holder: RuntimeHolder, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter for managing UI-configured LLM providers alongside .env configs."""
-    router = APIRouter(prefix="/api/v1/models", tags=["models"])
+    active_auth = auth or make_auth_deps(holder)
+    router = APIRouter(
+        prefix="/api/v1/models",
+        tags=["models"],
+        dependencies=[Depends(active_auth.require_admin)],
+    )
 
     @router.get("/configs")
     def list_model_configs() -> dict[str, Any]:
@@ -61,8 +70,10 @@ def build_models_router(holder: RuntimeHolder) -> APIRouter:
         base_url = payload.base_url.strip().rstrip("/")
         api_key = payload.api_key.strip()
         model = payload.model.strip()
-        if not base_url.startswith(("http://", "https://")):
-            raise HTTPException(status_code=400, detail="Base URL 必须以 http:// 或 https:// 开头。")
+        try:
+            base_url = validate_outbound_url(base_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if payload.test_connection:
             _probe_openai_endpoint(base_url, api_key, model)
 

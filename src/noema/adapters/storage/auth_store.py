@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import sqlite3
-from pathlib import Path
 from typing import Any
 
 from noema.adapters.interfaces import AuthProvider
+from noema.adapters.storage.sqlite_base import SqliteStoreBase, synchronized
 from noema.core.models import (
     ColumnMask,
     FrozenModel,
@@ -79,7 +78,7 @@ def build_default_roles(
     ]
 
 
-class SqliteRoleAuthStore:
+class SqliteRoleAuthStore(SqliteStoreBase):
     """Persists configurable RBAC/RLS/ColumnMask roles in SQLite."""
 
     def __init__(
@@ -89,31 +88,27 @@ class SqliteRoleAuthStore:
         domain: SemanticDomain | None = None,
         include_demo_roles: bool | None = None,
     ) -> None:
-        self.db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS auth_roles (
-                role_id TEXT PRIMARY KEY,
-                payload_json TEXT NOT NULL
+        super().__init__(db_path)
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS auth_roles (
+                    role_id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        self._conn.commit()
-        if not self.list_roles():
-            for role in build_default_roles(domain, include_demo_roles=include_demo_roles):
-                self.save_role(role)
+            self._conn.commit()
+            if not self.list_roles():
+                for role in build_default_roles(domain, include_demo_roles=include_demo_roles):
+                    self.save_role(role)
 
-    def close(self) -> None:
-        self._conn.close()
-
+    @synchronized
     def list_roles(self) -> list[RolePolicyConfig]:
         rows = self._conn.execute("SELECT payload_json FROM auth_roles ORDER BY rowid ASC").fetchall()
         return [RolePolicyConfig.model_validate(json.loads(r["payload_json"])) for r in rows]
 
+    @synchronized
     def get_role(self, role_id: str) -> RolePolicyConfig | None:
         row = self._conn.execute(
             "SELECT payload_json FROM auth_roles WHERE role_id = ?", (role_id,)
@@ -122,6 +117,7 @@ class SqliteRoleAuthStore:
             return None
         return RolePolicyConfig.model_validate(json.loads(row["payload_json"]))
 
+    @synchronized
     def save_role(self, role: RolePolicyConfig) -> RolePolicyConfig:
         self._conn.execute(
             """
@@ -134,6 +130,7 @@ class SqliteRoleAuthStore:
         self._conn.commit()
         return role
 
+    @synchronized
     def delete_role(self, role_id: str) -> bool:
         cur = self._conn.execute("DELETE FROM auth_roles WHERE role_id = ?", (role_id,))
         self._conn.commit()

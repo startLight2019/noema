@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import sqlite3
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Literal
 
-from noema.adapters.storage.datasource_store import (
-    _decrypt_secret,
-    _derive_master_key,
-    _encrypt_secret,
+from noema.adapters.storage.crypto import (
+    decrypt_secret as _decrypt_secret,
 )
+from noema.adapters.storage.crypto import (
+    derive_master_key as _derive_master_key,
+)
+from noema.adapters.storage.crypto import (
+    encrypt_secret as _encrypt_secret,
+)
+from noema.adapters.storage.sqlite_base import SqliteStoreBase, synchronized
 from noema.core.models import FrozenModel
 
 
@@ -28,30 +31,29 @@ class LlmProfileSummary(FrozenModel):
     updated_at: str
 
 
-class SqliteLlmStore:
+class SqliteLlmStore(SqliteStoreBase):
     """Persist encrypted user-added OpenAI-compatible LLM configurations."""
 
     def __init__(self, db_path: str = ":memory:") -> None:
-        self._db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        super().__init__(db_path)
         self._master_key = _derive_master_key(db_path)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS llm_profiles (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                base_url TEXT NOT NULL,
-                encrypted_api_key TEXT NOT NULL,
-                model TEXT NOT NULL,
-                is_active INTEGER NOT NULL DEFAULT 0,
-                updated_at TEXT NOT NULL
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS llm_profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    base_url TEXT NOT NULL,
+                    encrypted_api_key TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        self._conn.commit()
+            self._conn.commit()
 
+    @synchronized
     def list_profiles(self) -> list[LlmProfileSummary]:
         cur = self._conn.execute(
             """
@@ -73,6 +75,7 @@ class SqliteLlmStore:
             for row in cur.fetchall()
         ]
 
+    @synchronized
     def save_profile(
         self,
         *,
@@ -120,6 +123,7 @@ class SqliteLlmStore:
             updated_at=now,
         )
 
+    @synchronized
     def get_active_secret(self) -> tuple[LlmProfileSummary, str] | None:
         row = self._conn.execute(
             """
@@ -137,6 +141,7 @@ class SqliteLlmStore:
         )
         return summary, _decrypt_secret(row[4], self._master_key)
 
+    @synchronized
     def get_by_model_secret(self, model: str) -> tuple[LlmProfileSummary, str] | None:
         row = self._conn.execute(
             """
@@ -155,16 +160,19 @@ class SqliteLlmStore:
         )
         return summary, _decrypt_secret(row[4], self._master_key)
 
+    @synchronized
     def activate_model(self, model: str) -> bool:
         self._conn.execute("UPDATE llm_profiles SET is_active = 0")
         cur = self._conn.execute("UPDATE llm_profiles SET is_active = 1 WHERE model = ?", (model,))
         self._conn.commit()
         return cur.rowcount > 0
 
+    @synchronized
     def clear_active(self) -> None:
         self._conn.execute("UPDATE llm_profiles SET is_active = 0")
         self._conn.commit()
 
+    @synchronized
     def delete_profile(self, profile_id: str) -> bool:
         cur = self._conn.execute("DELETE FROM llm_profiles WHERE id = ?", (profile_id,))
         self._conn.commit()

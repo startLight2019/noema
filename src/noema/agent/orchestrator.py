@@ -23,7 +23,7 @@ from noema.agent.turn_builders import (
 from noema.core.errors import ContractValidationError, PermissionDeniedError, UnsafeSqlError
 from noema.core.executor import ReadOnlyExecutor, execute_governed_query
 from noema.core.models import SemanticDomain, UserContext
-from noema.core.state import SessionQueryState
+from noema.core.state import BoundedSessionCache, SessionQueryState
 from noema.core.trusted_assets import InMemoryKnowledgeStore
 
 
@@ -36,11 +36,12 @@ class NoemaOrchestrator:
         llm: LlmClient,
         knowledge: InMemoryKnowledgeStore | None = None,
         max_retries: int = 2,
+        max_sessions: int = 500,
     ) -> None:
         self.llm = llm
         self.knowledge = knowledge or InMemoryKnowledgeStore()
         self.max_retries = max_retries
-        self.sessions: dict[str, SessionQueryState] = {}
+        self.sessions: BoundedSessionCache = BoundedSessionCache(max_size=max_sessions)
 
     def get_state(self, session_id: str) -> SessionQueryState:
         return self.sessions.get(session_id) or SessionQueryState(session_id=session_id)

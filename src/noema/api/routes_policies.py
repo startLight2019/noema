@@ -4,15 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from noema.adapters.storage.auth_store import RolePolicyConfig
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 
 
-def build_policies_router(holder: RuntimeHolder) -> APIRouter:
+def build_policies_router(
+    holder: RuntimeHolder, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter for runtime role policy listing, editing, and deletion."""
-    router = APIRouter(prefix="/api/v1/policies", tags=["policies"])
+    active_auth = auth or make_auth_deps(holder)
+    router = APIRouter(
+        prefix="/api/v1/policies",
+        tags=["policies"],
+        dependencies=[Depends(active_auth.require_admin)],
+    )
 
     @router.get("/roles")
     def list_roles() -> list[dict[str, Any]]:

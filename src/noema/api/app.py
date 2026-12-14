@@ -24,6 +24,8 @@ from noema.adapters.storage.session_store import SqliteSessionStore
 from noema.adapters.storage.sqlite_store import SqliteGovernanceStore
 from noema.agent.diagnostics import TraceRecorder
 from noema.agent.orchestrator import NoemaOrchestrator
+from noema.api.auth_deps import make_auth_deps
+from noema.api.lifecycle import build_lifespan, install_cors
 from noema.api.metrics import metrics
 from noema.api.pulse_scheduler import PulseScheduler
 from noema.api.routes_a2a import build_a2a_router
@@ -93,7 +95,6 @@ def create_app(
     workspace_manager: Any = None,
 ) -> FastAPI:
     """Create FastAPI app with AG-UI SSE, Query Pills, governance routes, and static SPA."""
-    app = FastAPI(title="Noema Data Agent API", version=__version__)
     gov_store = store or SqliteGovernanceStore(":memory:")
     b_store = board_store or SqliteBoardStore(":memory:")
     r_store = role_store or SqliteRoleAuthStore(":memory:", domain=domain)
@@ -134,6 +135,13 @@ def create_app(
         workspace_manager=workspace_manager,
     )
     holder.pulse_scheduler = PulseScheduler(holder)
+    app = FastAPI(
+        title="Noema Data Agent API",
+        version=__version__,
+        lifespan=build_lifespan(holder),
+    )
+    install_cors(app)
+    auth = make_auth_deps(holder, resolver)
     if workspace_manager is not None:
         workspace_manager.holder = holder
         workspace_manager.resolver = resolver
@@ -149,7 +157,9 @@ def create_app(
             raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试。")
 
     def _authenticate(request: Request) -> Any:
-        return resolver.authenticate(request.headers)
+        user_ctx = resolver.authenticate(request.headers)
+        request.state.user_context = user_ctx
+        return user_ctx
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -165,7 +175,8 @@ def create_app(
         }
 
     @app.get("/api/v1/domain/metrics")
-    def list_domain_metrics() -> dict[str, object]:
+    def list_domain_metrics(request: Request) -> dict[str, object]:
+        _authenticate(request)
         return holder.domain.model_dump(mode="json")
 
     @app.post("/api/v1/query/stream")
@@ -251,20 +262,20 @@ def create_app(
     def prometheus_metrics() -> Response:
         return Response(content=metrics.render(), media_type="text/plain; version=0.0.4")
 
-    install_runtime_logging(app)
-    app.include_router(build_governance_router(holder))
-    app.include_router(build_models_router(holder))
-    app.include_router(build_analysis_router(holder, resolver))
-    app.include_router(build_pulse_board_router(holder, resolver))
+    install_runtime_logging(app, auth=auth)
+    app.include_router(build_governance_router(holder, auth=auth))
+    app.include_router(build_models_router(holder, auth=auth))
+    app.include_router(build_analysis_router(holder, resolver, auth=auth))
+    app.include_router(build_pulse_board_router(holder, resolver, auth=auth))
     app.include_router(build_a2a_router(holder, resolver))
-    app.include_router(build_studio_router(holder))
-    app.include_router(build_studio_db_router(holder))
-    app.include_router(build_policies_router(holder))
-    app.include_router(build_sessions_router(holder))
-    app.include_router(build_harness_router(holder))
+    app.include_router(build_studio_router(holder, auth=auth))
+    app.include_router(build_studio_db_router(holder, auth=auth))
+    app.include_router(build_policies_router(holder, auth=auth))
+    app.include_router(build_sessions_router(holder, auth=auth))
+    app.include_router(build_harness_router(holder, auth=auth))
     app.include_router(build_im_bot_router(holder))
     app.include_router(build_auth_router(holder, resolver))
     app.include_router(build_embed_router(holder, resolver))
-    app.include_router(build_workspace_router(holder))
+    app.include_router(build_workspace_router(holder, auth=auth))
     mount_web_dist(app, web_dist_dir)
     return app

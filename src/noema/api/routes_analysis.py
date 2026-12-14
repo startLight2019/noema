@@ -9,11 +9,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from noema.adapters.interfaces import AuthProvider
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 from noema.core.analytics import build_xlsx_workbook_bytes
 from noema.core.doc_parser import extract_text_from_document_bytes
@@ -53,11 +54,15 @@ class SandboxAnalysisRequest(BaseModel):
     claims: list[AnalysisClaim] = Field(default_factory=list)
 
 
-def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIRouter:
+def build_analysis_router(
+    holder: RuntimeHolder, resolver: AuthProvider, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter exposing Why attribution and Markdown glossary search."""
+    active_auth = auth or make_auth_deps(holder, resolver)
+    user_dep = [Depends(active_auth.require_user)]
     router = APIRouter(prefix="/api/v1", tags=["analysis"])
 
-    @router.post("/analysis/why")
+    @router.post("/analysis/why", dependencies=user_dep)
     def run_why_analysis(
         payload: WhyInvestigationRequest, request: Request
     ) -> dict[str, Any]:
@@ -70,7 +75,7 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return report.model_dump(mode="json")
 
-    @router.get("/docs/search")
+    @router.get("/docs/search", dependencies=user_dep)
     def search_glossary_docs(
         q: str = Query(min_length=1),
         top_k: int = Query(default=3, ge=1, le=10),
@@ -86,7 +91,7 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             for hit in hits
         ]
 
-    @router.post("/export/xlsx")
+    @router.post("/export/xlsx", dependencies=user_dep)
     def export_query_xlsx(payload: ExportXlsxRequest, request: Request) -> Response:
         user_context = resolver.authenticate(request.headers)
         meta = {
@@ -121,7 +126,7 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             headers={"Content-Disposition": f"attachment; filename=\"noema_report.xlsx\"; filename*=UTF-8''{encoded}"},
         )
 
-    @router.post("/analysis/sandbox")
+    @router.post("/analysis/sandbox", dependencies=user_dep)
     def run_sandboxed_analysis(payload: SandboxAnalysisRequest, request: Request) -> dict[str, Any]:
         user_context = resolver.authenticate(request.headers)
         started = time.perf_counter()
@@ -168,7 +173,7 @@ def build_analysis_router(holder: RuntimeHolder, resolver: AuthProvider) -> APIR
             "verification": verification,
         }
 
-    @router.post("/docs/extract")
+    @router.post("/docs/extract", dependencies=[Depends(active_auth.require_admin)])
     def extract_and_sanitize_doc(payload: DocExtractRequest) -> dict[str, Any]:
         try:
             raw = base64.b64decode(payload.content_base64, validate=True)

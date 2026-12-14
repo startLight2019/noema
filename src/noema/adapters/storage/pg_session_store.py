@@ -15,7 +15,10 @@ from noema.adapters.storage.pg_session_schema import (
     SESSION_METADATA,
     chat_sessions_table,
     chat_turns_table,
+    ensure_pg_session_owner_column,
+    row_to_session_summary,
     row_to_turn_record,
+    session_scope,
 )
 from noema.adapters.storage.session_store import SessionSummary, StoredTurnRecord
 from noema.agent.schemas import TurnResult
@@ -43,6 +46,7 @@ class PostgresSessionStore:
         self._engine: Engine = engine or create_engine(dsn, pool_pre_ping=True, future=True)
         self.default_workspace_id = default_workspace_id or "default"
         SESSION_METADATA.create_all(self._engine)
+        ensure_pg_session_owner_column(self._engine)
 
     def dispose(self) -> None:
         if self._owns_engine:
@@ -57,6 +61,7 @@ class PostgresSessionStore:
         *,
         session_id: str,
         ws: str,
+        owner_user_id: str,
         title: str,
         state_json: str,
         updated_at: str,
@@ -64,6 +69,7 @@ class PostgresSessionStore:
         values = {
             "id": session_id,
             "workspace_id": ws,
+            "owner_user_id": owner_user_id,
             "title": title,
             "is_pinned": 0,
             "state_json": state_json,
@@ -97,25 +103,36 @@ class PostgresSessionStore:
         turn: TurnResult,
         *,
         workspace_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> None:
         ws = self._ws(workspace_id)
+        uid = (owner_user_id or "dev_user").strip() or "dev_user"
         now = datetime.now(UTC).isoformat()
         cols = turn.execution.columns if turn.execution else ()
         rows = turn.execution.rows[:500] if turn.execution else ()
 
         with self._engine.begin() as conn:
             existing = conn.execute(
-                select(chat_sessions_table.c.title, chat_sessions_table.c.workspace_id).where(
-                    chat_sessions_table.c.id == session_id
-                )
+                select(
+                    chat_sessions_table.c.title,
+                    chat_sessions_table.c.workspace_id,
+                    chat_sessions_table.c.owner_user_id,
+                ).where(chat_sessions_table.c.id == session_id)
             ).mappings().first()
             if existing is not None and str(existing["workspace_id"]) != ws:
                 raise PermissionError(f"会话 {session_id!r} 不属于当前工作空间。")
+            if (
+                existing is not None
+                and owner_user_id is not None
+                and str(existing["owner_user_id"] or "dev_user") != uid
+            ):
+                raise PermissionError(f"会话 {session_id!r} 不属于当前用户。")
             title = str(existing["title"]) if existing else (question.strip()[:42] or "新对话")
             self._upsert_session(
                 conn,
                 session_id=session_id,
                 ws=ws,
+                owner_user_id=uid,
                 title=title,
                 state_json=turn.state.model_dump_json(),
                 updated_at=now,
@@ -153,7 +170,11 @@ class PostgresSessionStore:
             )
 
     def list_sessions(
-        self, limit: int = 50, *, workspace_id: str | None = None
+        self,
+        limit: int = 50,
+        *,
+        workspace_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> list[SessionSummary]:
         ws = self._ws(workspace_id)
         turn_count_sq = (
@@ -170,35 +191,30 @@ class PostgresSessionStore:
                 chat_sessions_table.c.id,
                 chat_sessions_table.c.title,
                 chat_sessions_table.c.is_pinned,
+                chat_sessions_table.c.owner_user_id,
                 chat_sessions_table.c.updated_at,
                 turn_count_sq.label("turn_count"),
             )
-            .where(chat_sessions_table.c.workspace_id == ws)
+            .where(*session_scope(ws, owner_user_id))
             .order_by(chat_sessions_table.c.is_pinned.desc(), chat_sessions_table.c.updated_at.desc())
             .limit(max(1, min(limit, 500)))
         )
         with self._engine.connect() as conn:
             rows = conn.execute(stmt).mappings().fetchall()
-        return [
-            SessionSummary(
-                id=str(r["id"]),
-                title=str(r["title"]),
-                is_pinned=bool(r["is_pinned"]),
-                turn_count=int(r["turn_count"] or 0),
-                updated_at=str(r["updated_at"]),
-            )
-            for r in rows
-        ]
+        return [row_to_session_summary(r) for r in rows]
 
     def get_session_detail(
-        self, session_id: str, *, workspace_id: str | None = None
+        self,
+        session_id: str,
+        *,
+        workspace_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> tuple[SessionSummary, SessionQueryState | None, list[StoredTurnRecord]] | None:
         ws = self._ws(workspace_id)
         with self._engine.connect() as conn:
             s_row = conn.execute(
                 select(chat_sessions_table).where(
-                    chat_sessions_table.c.id == session_id,
-                    chat_sessions_table.c.workspace_id == ws,
+                    chat_sessions_table.c.id == session_id, *session_scope(ws, owner_user_id)
                 )
             ).mappings().first()
             if not s_row:
@@ -214,14 +230,7 @@ class PostgresSessionStore:
 
         turns = [row_to_turn_record(r) for r in t_rows]
         state = SessionQueryState.model_validate_json(str(s_row["state_json"]))
-        summary = SessionSummary(
-            id=str(s_row["id"]),
-            title=str(s_row["title"]),
-            is_pinned=bool(s_row["is_pinned"]),
-            turn_count=len(turns),
-            updated_at=str(s_row["updated_at"]),
-        )
-        return summary, state, turns
+        return row_to_session_summary(s_row, turn_count=len(turns)), state, turns
 
     def update_session(
         self,
@@ -230,14 +239,14 @@ class PostgresSessionStore:
         title: str | None = None,
         is_pinned: bool | None = None,
         workspace_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> SessionSummary | None:
         ws = self._ws(workspace_id)
         now = datetime.now(UTC).isoformat()
         with self._engine.begin() as conn:
             row = conn.execute(
                 select(chat_sessions_table.c.title, chat_sessions_table.c.is_pinned).where(
-                    chat_sessions_table.c.id == session_id,
-                    chat_sessions_table.c.workspace_id == ws,
+                    chat_sessions_table.c.id == session_id, *session_scope(ws, owner_user_id)
                 )
             ).mappings().first()
             if not row:
@@ -246,28 +255,32 @@ class PostgresSessionStore:
             next_pin = int(is_pinned) if is_pinned is not None else int(row["is_pinned"])
             conn.execute(
                 update(chat_sessions_table)
-                .where(
-                    chat_sessions_table.c.id == session_id,
-                    chat_sessions_table.c.workspace_id == ws,
-                )
+                .where(chat_sessions_table.c.id == session_id, *session_scope(ws, owner_user_id))
                 .values(title=next_title, is_pinned=next_pin, updated_at=now)
             )
-        detail = self.get_session_detail(session_id, workspace_id=ws)
+        detail = self.get_session_detail(session_id, workspace_id=ws, owner_user_id=owner_user_id)
         return detail[0] if detail else None
 
-    def delete_session(self, session_id: str, *, workspace_id: str | None = None) -> bool:
+    def delete_session(
+        self,
+        session_id: str,
+        *,
+        workspace_id: str | None = None,
+        owner_user_id: str | None = None,
+    ) -> bool:
         ws = self._ws(workspace_id)
         with self._engine.begin() as conn:
-            conn.execute(
-                delete(chat_turns_table).where(
-                    chat_turns_table.c.session_id == session_id,
-                    chat_turns_table.c.workspace_id == ws,
-                )
-            )
             res = conn.execute(
                 delete(chat_sessions_table).where(
-                    chat_sessions_table.c.id == session_id,
-                    chat_sessions_table.c.workspace_id == ws,
+                    chat_sessions_table.c.id == session_id, *session_scope(ws, owner_user_id)
                 )
             )
-            return bool(res.rowcount and res.rowcount > 0)
+            deleted = bool(res.rowcount and res.rowcount > 0)
+            if deleted:
+                conn.execute(
+                    delete(chat_turns_table).where(
+                        chat_turns_table.c.session_id == session_id,
+                        chat_turns_table.c.workspace_id == ws,
+                    )
+                )
+            return deleted

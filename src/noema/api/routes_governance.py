@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 from noema.core.analytics import build_xlsx_workbook_bytes
 from noema.core.models import QueryContract, SemanticDomain
@@ -45,18 +46,21 @@ class SwitchModelRequest(BaseModel):
     model: str = Field(min_length=1)
 
 
-def build_governance_router(holder: RuntimeHolder) -> APIRouter:
+def build_governance_router(holder: RuntimeHolder, auth: AuthDeps | None = None) -> APIRouter:
     """Create APIRouter for semantic editing, feedback calibration, and trusted assets."""
+    active_auth = auth or make_auth_deps(holder)
+    admin_dep = [Depends(active_auth.require_admin)]
+    user_dep = [Depends(active_auth.require_non_embed_user)]
     router = APIRouter(prefix="/api/v1", tags=["governance"])
 
-    @router.get("/semantic/yaml")
+    @router.get("/semantic/yaml", dependencies=admin_dep)
     def get_semantic_yaml() -> dict[str, str]:
         return {
             "domain": holder.domain.domain,
             "yaml_text": dump_semantic_domain(holder.domain),
         }
 
-    @router.put("/semantic/yaml")
+    @router.put("/semantic/yaml", dependencies=admin_dep)
     def update_semantic_yaml(payload: SemanticYamlUpdateRequest) -> dict[str, Any]:
         try:
             parsed = yaml.safe_load(payload.yaml_text)
@@ -76,11 +80,11 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
         holder.freshness_cache.invalidate()
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
 
-    @router.get("/semantic/versions")
+    @router.get("/semantic/versions", dependencies=admin_dep)
     def list_semantic_versions(limit: int = 20) -> list[dict[str, Any]]:
         return holder.store.list_semantic_versions(domain=holder.domain.domain, limit=limit)
 
-    @router.post("/semantic/versions/{version_id}/rollback")
+    @router.post("/semantic/versions/{version_id}/rollback", dependencies=admin_dep)
     def rollback_semantic_version(version_id: int) -> dict[str, Any]:
         ver = holder.store.get_semantic_version(version_id)
         if ver is None:
@@ -96,11 +100,11 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
         holder.freshness_cache.invalidate()
         return {"ok": True, "domain": next_domain.domain, "yaml_text": normalized_yaml}
 
-    @router.get("/feedback")
+    @router.get("/feedback", dependencies=admin_dep)
     def list_feedback(status: str | None = None) -> list[dict[str, Any]]:
         return [item.model_dump(mode="json") for item in holder.store.list_feedback(status=status)]
 
-    @router.post("/feedback")
+    @router.post("/feedback", dependencies=user_dep)
     def submit_feedback(payload: FeedbackCreateRequest) -> dict[str, Any]:
         item = holder.store.add_feedback(
             session_id=payload.session_id,
@@ -111,7 +115,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
         )
         return item.model_dump(mode="json")
 
-    @router.post("/feedback/{item_id}/promote")
+    @router.post("/feedback/{item_id}/promote", dependencies=admin_dep)
     def promote_feedback(
         item_id: int, payload: PromoteFeedbackRequest | None = None
     ) -> dict[str, Any]:
@@ -136,7 +140,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "golden_example_count": len(holder.orchestrator.knowledge.golden_examples),
         }
 
-    @router.post("/feedback/{item_id}/dismiss")
+    @router.post("/feedback/{item_id}/dismiss", dependencies=admin_dep)
     def dismiss_feedback(item_id: int) -> dict[str, Any]:
         try:
             updated = holder.store.update_feedback_status(item_id, "dismissed")
@@ -144,14 +148,14 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return updated.model_dump(mode="json")
 
-    @router.get("/trusted-assets")
+    @router.get("/trusted-assets", dependencies=user_dep)
     def list_trusted_assets() -> list[dict[str, Any]]:
         return [
             asset.model_dump(mode="json")
             for asset in holder.orchestrator.knowledge.trusted_assets
         ]
 
-    @router.get("/models")
+    @router.get("/models", dependencies=user_dep)
     def list_models() -> dict[str, Any]:
         return {
             "mode": holder.llm_mode,
@@ -162,7 +166,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "auth_mode": holder.auth_mode,
         }
 
-    @router.post("/models/active")
+    @router.post("/models/active", dependencies=admin_dep)
     def set_active_model(payload: SwitchModelRequest) -> dict[str, Any]:
         try:
             holder.switch_active_model(payload.model)
@@ -178,7 +182,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             "auth_mode": holder.auth_mode,
         }
 
-    @router.get("/debug/traces")
+    @router.get("/debug/traces", dependencies=admin_dep)
     def list_debug_traces(limit: int = 30, only_errors: bool = False) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 100))
         return [
@@ -186,7 +190,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             for item in holder.trace_recorder.list_recent(limit=safe_limit, only_errors=only_errors)
         ]
 
-    @router.get("/audit/logs")
+    @router.get("/audit/logs", dependencies=admin_dep)
     def list_audit_logs(
         limit: int = 100,
         action: str | None = None,
@@ -201,7 +205,7 @@ def build_governance_router(holder: RuntimeHolder) -> APIRouter:
             for item in list_fn(limit=limit, action=action or None, status=status or None, user_id=user_id or None)
         ]
 
-    @router.get("/audit/export")
+    @router.get("/audit/export", dependencies=admin_dep)
     def export_audit_logs(limit: int = 500) -> Response:
         list_fn = getattr(holder.audit_store, "list_events", None)
         events = list_fn(limit=limit) if callable(list_fn) else []

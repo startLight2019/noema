@@ -29,6 +29,9 @@ jobs:
       - name: Harness (65 deterministic cases)
         run: uv run python eval/harness.py --mode deterministic
 
+      - name: Eval runner
+        run: uv run python eval/runner.py
+
       - name: Guardrails
         run: uv run python scripts/check_guardrails.py
 

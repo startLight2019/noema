@@ -6,12 +6,13 @@ import logging
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from noema.adapters.datasources import SqlAlchemyDatasourceAdapter
 from noema.adapters.datasources.sql_adapter import list_server_databases
 from noema.agent.relation_analyzer import analyze_table_relations
+from noema.api.auth_deps import AuthDeps, make_auth_deps
 from noema.api.runtime import RuntimeHolder
 from noema.core.models import Dialect
 from noema.core.profiler import TableSchema
@@ -93,9 +94,16 @@ def activate_datasource_url(
     return dialect, label, tables, profile.model_dump(mode="json")
 
 
-def build_studio_db_router(holder: RuntimeHolder) -> APIRouter:
+def build_studio_db_router(
+    holder: RuntimeHolder, auth: AuthDeps | None = None
+) -> APIRouter:
     """Create APIRouter exposing database enumeration and table relation analysis."""
-    router = APIRouter(prefix="/api/v1/studio", tags=["studio"])
+    active_auth = auth or make_auth_deps(holder)
+    router = APIRouter(
+        prefix="/api/v1/studio",
+        tags=["studio"],
+        dependencies=[Depends(active_auth.require_admin)],
+    )
 
     @router.post("/datasource/databases")
     def discover_databases(payload: DatabaseDiscoverRequest) -> dict[str, Any]:

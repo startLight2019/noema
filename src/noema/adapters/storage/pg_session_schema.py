@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import Column, Index, Integer, MetaData, Table, Text
+from sqlalchemy import Column, Index, Integer, MetaData, Table, Text, inspect, text
 
-from noema.adapters.storage.session_store import StoredTurnRecord
+from noema.adapters.storage.session_store import SessionSummary, StoredTurnRecord
 from noema.core.models import CompiledQuery, QueryContract
 
 SESSION_METADATA = MetaData()
@@ -17,6 +17,7 @@ chat_sessions_table = Table(
     SESSION_METADATA,
     Column("id", Text, primary_key=True),
     Column("workspace_id", Text, nullable=False, server_default="default"),
+    Column("owner_user_id", Text, nullable=False, server_default="dev_user"),
     Column("title", Text, nullable=False),
     Column("is_pinned", Integer, nullable=False, server_default="0"),
     Column("state_json", Text, nullable=False),
@@ -47,11 +48,47 @@ Index(
     chat_sessions_table.c.updated_at,
 )
 Index(
+    "ix_chat_sessions_ws_owner",
+    chat_sessions_table.c.workspace_id,
+    chat_sessions_table.c.owner_user_id,
+)
+Index(
     "ix_chat_turns_ws_session_id",
     chat_turns_table.c.workspace_id,
     chat_turns_table.c.session_id,
     chat_turns_table.c.id,
 )
+
+
+def ensure_pg_session_owner_column(engine: Any) -> None:
+    """Idempotently add owner_user_id column and index on existing session tables."""
+    cols = {c["name"] for c in inspect(engine).get_columns("chat_sessions")}
+    if "owner_user_id" in cols:
+        return
+    with engine.begin() as conn:
+        conn.execute(
+            text("ALTER TABLE chat_sessions ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT 'dev_user'")
+        )
+
+
+def session_scope(ws: str, owner_user_id: str | None) -> list[Any]:
+    """Return workspace + optional owner filter clauses for chat_sessions queries."""
+    clauses: list[Any] = [chat_sessions_table.c.workspace_id == ws]
+    if owner_user_id is not None:
+        clauses.append(chat_sessions_table.c.owner_user_id == owner_user_id)
+    return clauses
+
+
+def row_to_session_summary(r: Any, *, turn_count: int | None = None) -> SessionSummary:
+    """Convert a SQLAlchemy chat_sessions row mapping into a SessionSummary."""
+    return SessionSummary(
+        id=str(r["id"]),
+        title=str(r["title"]),
+        is_pinned=bool(r["is_pinned"]),
+        turn_count=int(turn_count if turn_count is not None else (r["turn_count"] or 0)),
+        updated_at=str(r["updated_at"]),
+        owner_user_id=str(r["owner_user_id"] or "dev_user"),
+    )
 
 
 def row_to_turn_record(r: Any) -> StoredTurnRecord:

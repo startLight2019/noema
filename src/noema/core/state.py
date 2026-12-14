@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import threading
+from collections import OrderedDict
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -61,6 +63,47 @@ class SessionQueryState(FrozenModel):
 
 
 ClarificationOption.model_rebuild()
+
+
+class BoundedSessionCache(OrderedDict[str, SessionQueryState]):
+    """Thread-safe bounded LRU cache preventing unbounded in-memory session growth."""
+
+    def __init__(self, max_size: int = 500) -> None:
+        super().__init__()
+        self.max_size = max(1, int(max_size))
+        self._lock = threading.RLock()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            if key in self:
+                self.move_to_end(key)
+                return super().__getitem__(key)
+            return default
+
+    def __getitem__(self, key: str) -> SessionQueryState:
+        with self._lock:
+            self.move_to_end(key)
+            return super().__getitem__(key)
+
+    def __setitem__(self, key: str, value: SessionQueryState) -> None:
+        with self._lock:
+            if key in self:
+                self.move_to_end(key)
+            super().__setitem__(key, value)
+            while len(self) > self.max_size:
+                self.popitem(last=False)
+
+    def pop(self, key: str, *args: Any) -> Any:
+        with self._lock:
+            return super().pop(key, *args)
+
+    def __contains__(self, key: object) -> bool:
+        with self._lock:
+            return super().__contains__(key)
+
+    def clear(self) -> None:
+        with self._lock:
+            super().clear()
 
 
 def apply_contract_patch(previous: QueryContract, patch: ContractPatch) -> QueryContract:

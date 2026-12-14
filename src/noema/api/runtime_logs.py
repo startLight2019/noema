@@ -9,7 +9,9 @@ from collections import deque
 from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+
+from noema.api.auth_deps import AuthDeps
 
 _LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 
@@ -43,7 +45,7 @@ class RuntimeLogBuffer(logging.Handler):
         return list(reversed(items))[: max(1, min(limit, 200))]
 
 
-def install_runtime_logging(app: FastAPI) -> RuntimeLogBuffer:
+def install_runtime_logging(app: FastAPI, auth: AuthDeps | None = None) -> RuntimeLogBuffer:
     """Attach terminal/buffer logging, API request tracing, and `/api/v1/system/logs`."""
     noema_logger = logging.getLogger("noema")
     noema_logger.setLevel(logging.INFO)
@@ -68,25 +70,40 @@ def install_runtime_logging(app: FastAPI) -> RuntimeLogBuffer:
         if not path.startswith("/api/v1/") or path == "/api/v1/system/logs":
             return await call_next(request)
         started = time.perf_counter()
-        role = request.headers.get("x-user-role") or "ADMIN"
         try:
             response = await call_next(request)
         except Exception:
             cost_ms = int((time.perf_counter() - started) * 1000)
-            http_logger.warning("[HTTP] %s %s role=%s status=500 %dms", request.method, path, role, cost_ms)
+            user_ctx = getattr(request.state, "user_context", None)
+            role = ",".join(user_ctx.roles) if user_ctx is not None else "anonymous"
+            uid = user_ctx.user_id if user_ctx is not None else "anonymous"
+            http_logger.warning(
+                "[HTTP] %s %s user=%s role=%s status=500 %dms",
+                request.method,
+                path,
+                uid,
+                role,
+                cost_ms,
+            )
             raise
         cost_ms = int((time.perf_counter() - started) * 1000)
+        user_ctx = getattr(request.state, "user_context", None)
+        role = ",".join(user_ctx.roles) if user_ctx is not None else "anonymous"
+        uid = user_ctx.user_id if user_ctx is not None else "anonymous"
         http_logger.info(
-            "[HTTP] %s %s role=%s status=%s %dms",
+            "[HTTP] %s %s user=%s role=%s status=%s %dms",
             request.method,
             path,
+            uid,
             role,
             response.status_code,
             cost_ms,
         )
         return response
 
-    @app.get("/api/v1/system/logs")
+    logs_deps = [Depends(auth.require_admin)] if auth is not None else []
+
+    @app.get("/api/v1/system/logs", dependencies=logs_deps)
     def get_system_logs(limit: int = 100) -> list[dict[str, str]]:
         return buf.snapshot(limit=limit)
 
