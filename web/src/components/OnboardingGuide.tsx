@@ -5,7 +5,7 @@ interface Props {
   open: boolean;
   isAdmin: boolean;
   activeRole: string;
-  authMode?: "dev" | "jwt";
+  authMode?: "dev" | "jwt" | "oidc";
   hasRestrictedRole?: boolean;
   isDemoWorkspace?: boolean;
   isWorkspaceEmpty?: boolean;
@@ -135,8 +135,10 @@ export function OnboardingGuide({
             : "前往「权限中心」为业务表配置行级权限与列脱敏，也可一键跑 65 题安全门禁。",
           actions: (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {authMode === "jwt" ? (
-                <span style={{ fontSize: 12, color: "var(--governed)" }}>当前为 JWT 生产鉴权模式</span>
+              {authMode === "jwt" || authMode === "oidc" ? (
+                <span style={{ fontSize: 12, color: "var(--governed)" }}>
+                  当前为 {authMode.toUpperCase()} 生产鉴权模式
+                </span>
               ) : hasRestrictedRole ? (
                 <button
                   className="icon-btn"
@@ -231,7 +233,7 @@ export function OnboardingGuide({
               >
                 去活看板
               </button>
-              {authMode !== "jwt" && activeRole !== "ADMIN" && (
+              {authMode !== "jwt" && authMode !== "oidc" && activeRole !== "ADMIN" && (
                 <button
                   className="icon-btn"
                   style={{ borderColor: "var(--accent)", color: "var(--accent)" }}

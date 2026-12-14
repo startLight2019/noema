@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
-  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Database,
-  FileUp,
-  Rocket,
-  ShieldAlert,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
@@ -26,6 +21,8 @@ import {
 } from "../api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { RelationGraphPanel } from "./RelationGraphPanel";
+import { StudioStepGlossary } from "./StudioStepGlossary";
+import { StudioStepPublish } from "./StudioStepPublish";
 import { notifyToast } from "./ToastHost";
 import type { DatasourceProfileItem, ModelingDraftResult, StudioTableMeta } from "../types";
 
@@ -993,268 +990,44 @@ export function StudioView({ isDemoWorkspace = false, onPublished, onGoAsk, onGo
         onBusyChange={setRelationBusy}
       />
 
-      <section ref={step2Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
-        <div className="turn-header">
-          <div>
-            <h2 className="turn-question">2. 上传非规范业务说明 → 安全净化与 AI 自动建模</h2>
-            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-              支持上传零散 Markdown/文本口径说明，系统会自动剥离 HTML/脚本、拦截提示词注入后再结合真实表字段生成标准化草案。
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0, whiteSpace: "nowrap" }}>
-            <button className="icon-btn" type="button" onClick={handleLoadSampleGlossary} disabled={busy !== null} title="填入包含业务口径与恶意注入测试语句的示例文本">
-              填入体验素材
-            </button>
-            <label className="icon-btn" style={{ cursor: "pointer" }}>
-              <FileUp size={13} /> 上传 .docx/.md
-              <input
-                type="file"
-                accept=".md,.markdown,.txt,.docx"
-                style={{ display: "none" }}
-                onChange={(e) => handleFileUpload(e.target.files?.[0]).catch((err) => notifyToast({ ok: false, text: err instanceof Error ? err.message : "读取文档失败" }))}
-              />
-            </label>
-            <button className="send-btn" style={{ whiteSpace: "nowrap" }} onClick={handleGenerateDraft} disabled={busy !== null}>
-              <Sparkles size={13} style={{ marginRight: 5, verticalAlign: "-2px" }} />
-              {busy === "draft" ? "净化建模中…" : "净化并生成草案"}
-            </button>
-          </div>
-        </div>
-
-        {docNote && (
-          <div
-            style={{
-              padding: "6px 10px",
-              marginBottom: 10,
-              borderRadius: 8,
-              background: "var(--governed-soft)",
-              color: "var(--governed)",
-              fontSize: 12,
-            }}
-          >
-            {docNote}
-          </div>
-        )}
-
-        <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>业务域标识：</span>
-          <input
-            id="studio-domain-name"
-            name="domain_name"
-            value={domainName}
-            placeholder="留空则由 AI 自动命名"
-            onChange={(e) => {
-              const v = e.target.value;
-              setDomainName(v);
-              setDomainNameEdited(Boolean(v.trim()));
-            }}
-            className="mono"
-            style={{
-              width: 210,
-              padding: "5px 8px",
-              borderRadius: 6,
-              border: "1px solid var(--border)",
-              background: "var(--bg)",
-              color: "var(--text)",
-              fontSize: 12,
-            }}
-          />
-          {domainNameEdited && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setDomainNameEdited(false)}
-            >
-              恢复自动命名
-            </button>
-          )}
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            已选表：{selectedTables.join(", ") || "无"}
-          </span>
-        </div>
-
-        <textarea
-          id="studio-raw-doc"
-          name="raw_doc_text"
-          value={rawDocText}
-          onChange={(e) => setRawDocText(e.target.value)}
-          placeholder="粘贴或上传业务指标定义、同义词、过滤规则说明（系统自动隔离危险指令并归一化格式）…"
-          style={{
-            width: "100%",
-            minHeight: 185,
-            padding: 12,
-            borderRadius: 8,
-            border: "1px solid var(--border)",
-            background: "var(--bg)",
-            color: "var(--text)",
-            fontSize: 12,
-            lineHeight: 1.55,
-          }}
-        />
-      </section>
+      <StudioStepGlossary
+        stepRef={step2Ref}
+        busy={busy}
+        docNote={docNote}
+        domainName={domainName}
+        domainNameEdited={domainNameEdited}
+        selectedTables={selectedTables}
+        rawDocText={rawDocText}
+        onDomainNameChange={(v) => {
+          setDomainName(v);
+          setDomainNameEdited(Boolean(v.trim()));
+        }}
+        onResetDomainNameAuto={() => setDomainNameEdited(false)}
+        onRawDocChange={setRawDocText}
+        onLoadSampleGlossary={handleLoadSampleGlossary}
+        onFileUpload={handleFileUpload}
+        onGenerateDraft={handleGenerateDraft}
+      />
 
       {draft && (
-        <section ref={step3Ref} className="turn-card studio-step-anchor" style={{ marginBottom: 0 }}>
-          <div className="turn-header">
-            <div>
-              <h2 className="turn-question">3. 净化审计、门禁校验与一键热发布</h2>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                发布前可手工微调下方 YAML 与标准化业务词典；<code className="mono">sqlglot</code> 将拦截不存在的物理列。
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="icon-btn" onClick={handleToggleDiff}>
-                {showDiff ? "隐藏变更对比" : "与当前线上 YAML 对比"}
-              </button>
-              <button
-                className="send-btn"
-                onClick={handlePublish}
-                disabled={busy !== null || (!draft.audit.passed && !forcePublish)}
-              >
-                <Rocket size={13} style={{ marginRight: 5, verticalAlign: "-2px" }} />
-                {busy === "publish" ? "发布中…" : "校验并热发布"}
-              </button>
-            </div>
-          </div>
-
-          {publishedDomain && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-                padding: "10px 14px",
-                marginBottom: 12,
-                borderRadius: 10,
-                border: "1px solid var(--governed)",
-                background: "var(--governed-soft)",
-                color: "var(--governed)",
-                fontSize: 13,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <CheckCircle2 size={16} />
-                <span>
-                  语义域「<strong className="mono">{publishedDomain}</strong>」与业务词典已热发布生效，问数台与默认权限同步就绪。
-                </span>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {onGoPolicies && (
-                  <button type="button" className="icon-btn" onClick={onGoPolicies}>
-                    去权限中心配置角色
-                  </button>
-                )}
-                {onGoAsk && (
-                  <button type="button" className="send-btn" style={{ padding: "6px 12px", fontSize: 12 }} onClick={onGoAsk}>
-                    立即去问数台向新表提问 →
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {showDiff && liveYaml !== null && (
-            <pre
-              className="sql-block mono"
-              style={{ maxHeight: 220, overflowY: "auto", marginBottom: 12, fontSize: 12 }}
-            >
-              {(() => {
-                const oldLines = new Set(liveYaml.split("\n"));
-                const newLines = new Set(yamlText.split("\n"));
-                const removed = liveYaml
-                  .split("\n")
-                  .filter((l) => l.trim() && !newLines.has(l))
-                  .slice(0, 30)
-                  .map((l) => `- ${l}`);
-                const added = yamlText
-                  .split("\n")
-                  .filter((l) => l.trim() && !oldLines.has(l))
-                  .slice(0, 40)
-                  .map((l) => `+ ${l}`);
-                return [...removed, ...added].join("\n") || "（与当前生效 YAML 一致，无变更）";
-              })()}
-            </pre>
-          )}
-
-          {(draft.sanitized.blocked_patterns.length > 0 || draft.sanitized.warnings.length > 0) && (
-            <div className="status-banner err" style={{ marginBottom: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-                <ShieldAlert size={14} color="var(--accent)" /> 文档安全净化报告
-              </div>
-              {draft.sanitized.warnings.map((w, i) => (
-                <div key={i} style={{ fontSize: 12, marginTop: 4 }}>{w}</div>
-              ))}
-              {draft.sanitized.blocked_patterns.map((b, i) => (
-                <div key={i} className="mono" style={{ fontSize: 12, color: "var(--accent)", marginTop: 3 }}>
-                  已拦截：{b}
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className={`status-banner ${draft.audit.passed ? "ok" : "err"}`}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-              {draft.audit.passed ? (
-                <CheckCircle2 size={14} color="var(--governed)" />
-              ) : (
-                <AlertTriangle size={14} color="var(--accent)" />
-              )}
-              <span>
-                {draft.audit.passed ? "物理表与 SQL 公式门禁校验通过" : "发现校验告警或错误，请核对修正后发布"}
-              </span>
-            </div>
-            {draft.audit.issues.map((iss, idx) => (
-              <div key={idx} style={{ fontSize: 12, marginTop: 4 }}>
-                [{iss.severity}] <span className="mono">{iss.target}</span>：{iss.message}
-              </div>
-            ))}
-            {!draft.audit.passed && (
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginTop: 8,
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={forcePublish}
-                  onChange={(e) => setForcePublish(e.target.checked)}
-                />
-                我已知晓门禁告警，仍强制发布
-              </label>
-            )}
-          </div>
-
-          <div className="studio-dual-grid">
-            <div>
-              <strong style={{ fontSize: 12 }}>语义模型草案 (domain.yaml)</strong>
-              <textarea
-                className="yaml-editor"
-                style={{ minHeight: 280, marginTop: 6 }}
-                value={yamlText}
-                onChange={(e) => setYamlText(e.target.value)}
-                spellCheck={false}
-              />
-            </div>
-            <div>
-              <strong style={{ fontSize: 12 }}>标准化口径文档 (business_glossary.md)</strong>
-              <textarea
-                className="yaml-editor"
-                style={{ minHeight: 280, marginTop: 6 }}
-                value={glossaryMd}
-                onChange={(e) => setGlossaryMd(e.target.value)}
-                spellCheck={false}
-              />
-            </div>
-          </div>
-        </section>
+        <StudioStepPublish
+          stepRef={step3Ref}
+          draft={draft}
+          busy={busy}
+          showDiff={showDiff}
+          liveYaml={liveYaml}
+          yamlText={yamlText}
+          glossaryMd={glossaryMd}
+          forcePublish={forcePublish}
+          publishedDomain={publishedDomain}
+          onToggleDiff={handleToggleDiff}
+          onPublish={handlePublish}
+          onGoPolicies={onGoPolicies}
+          onGoAsk={onGoAsk}
+          onForcePublishChange={setForcePublish}
+          onYamlChange={setYamlText}
+          onGlossaryChange={setGlossaryMd}
+        />
       )}
       <ConfirmDialog
         open={pendingDeleteProfile !== null}

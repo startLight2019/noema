@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { BarChart, FunnelChart, LineChart, PieChart } from "echarts/charts";
+import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import type { DatasetMeta } from "../types";
+
+echarts.use([
+  BarChart,
+  LineChart,
+  PieChart,
+  FunnelChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  CanvasRenderer,
+]);
 
 interface Props {
   columns: string[];
@@ -120,7 +134,7 @@ export function ChartView({
   const [openGlossaryCol, setOpenGlossaryCol] = useState<string | null>(null);
   const [showInlineTable, setShowInlineTable] = useState(false);
   const chartRef = useRef<HTMLDivElement | null>(null);
-  const instanceRef = useRef<echarts.ECharts | null>(null);
+  const instanceRef = useRef<ReturnType<typeof echarts.init> | null>(null);
   const onDrillRef = useRef(onDrill);
   onDrillRef.current = onDrill;
 
@@ -688,3 +702,5 @@ export function ChartView({
     </div>
   );
 }
+
+export default ChartView;

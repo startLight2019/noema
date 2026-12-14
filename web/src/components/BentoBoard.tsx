@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Activity, BarChart3, Bell, Clock, RefreshCw, ShieldCheck, Table2, Trash2, TrendingUp } from "lucide-react";
 import {
   computeDefaultPeriods,
@@ -12,7 +12,7 @@ import {
   fetchPulseScheduler,
   runPulseCheck,
 } from "../api";
-import { ChartView } from "./ChartView";
+const LazyChartView = lazy(() => import("./ChartView"));
 import { ConfirmDialog } from "./ConfirmDialog";
 import { notifyToast } from "./ToastHost";
 import type { WhyPrefill } from "./WhyPanel";
@@ -374,14 +374,16 @@ export function BentoBoard({
                     )}
 
                     {activeMode === "chart" && canChart ? (
-                      <ChartView
-                        columns={exec.columns}
-                        rows={exec.rows}
-                        dark={dark}
-                        dataset={dataset}
-                        question={card.title}
-                        compact
-                      />
+                      <Suspense fallback={<div className="status-banner">正在加载图表…</div>}>
+                        <LazyChartView
+                          columns={exec.columns}
+                          rows={exec.rows}
+                          dark={dark}
+                          dataset={dataset}
+                          question={card.title}
+                          compact
+                        />
+                      </Suspense>
                     ) : (
                       <div style={{ overflowX: "auto" }}>
                         <table className="data-table" style={{ fontSize: 12 }}>
